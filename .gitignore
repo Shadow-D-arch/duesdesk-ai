@@ -1,0 +1,42 @@
+# Dependencies
+node_modules/
+client/node_modules/
+server/node_modules/
+
+# Environment variables (never commit real secrets)
+.env
+.env.local
+.env.*.local
+server/.env
+client/.env
+
+# Production build output
+dist/
+build/
+client/dist/
+client/build/
+
+# Logs and temporary files
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
+*.tmp
+*.temp
+.vscode/.ropeproject
+
+# Design-tool local runtime artifacts
+.impeccable/config.local.json
+.impeccable/questions/
+.impeccable/mocks/
+.impeccable/review/
+.taste-skill/
+
+# Local AI agent skill installations
+.agent/
+.agents/
+
+# Impeccable local cache
+.impeccable/hook.cache.json
