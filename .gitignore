@@ -5,10 +5,18 @@ server/node_modules/
 
 # Environment variables (never commit real secrets)
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 server/.env
+server/.env.*
+!server/.env.example
 client/.env
+client/.env.*
+!client/.env.example
+
+# Future local uploads and data directories
+server/uploads/
+server/data/
 
 # Production build output
 dist/
