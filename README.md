@@ -29,7 +29,7 @@ DuesDesk separates **untrusted document text** from **deterministic arithmetic**
 
 ## Core Principles
 
-- **AI extracts and explains; deterministic code calculates:** Totals, claimed balances, isolated variances, and undisputed delivered figures are computed exclusively in integer paise by pure functions in [`shared/engines/`](file:///c:/Users/killc/OneDrive/Desktop/Hackathon/DUESDESK/shared/engines).
+- **AI extracts and explains; deterministic code calculates:** Totals, claimed balances, isolated variances, and undisputed delivered figures are computed exclusively in integer paise by pure functions in [`shared/engines/`](shared/engines).
 - **Evidence before trust:** Every extracted value stays unconfirmed until evidence-checked and human-reviewed; empty fields stay `not_present`, never guessed.
 - **Official sources for procedure:** Procedural guidance is fetched on explicit user click from whitelisted `*.gov.in` and `*.nic.in` portals and displayed verbatim alongside retrieval timestamps (`Informational, not legal advice`), with no eligibility assumptions.
 - **Human-gated action, zero autonomous dispatch:** Approving a reminder draft logs local readiness only. DuesDesk never sends emails, WhatsApp messages, or legal notices automatically.
@@ -46,7 +46,7 @@ flowchart LR
   UI -->|"POST /api/documents/extract (PDF bytes)"| Express["Express Backend (server/src)"]
   UI -->|"GET /api/guidance?topics=..."| Express
   Express -->|"PII redaction + text verify"| Nvidia["NVIDIA OpenAI-Compatible API"]
-  Express -->|"20s->45s scrape + domain whitelist"| Olostep["Olostep /v1/scrapes (gov.in / nic.in)"]
+  Express -->|"45s timeout + domain whitelist"| Olostep["Olostep /v1/scrapes (gov.in / nic.in)"]
   Express -.->|"Missing key on demo PDFs"| Fallback["Rule-based fallback (demo)"]
 ```
 
@@ -154,7 +154,7 @@ In the **Review** stage:
 2. Recording an additional payment automatically invalidates approved/edited reminder drafts and warns of mismatched rupee figures until you confirm regeneration.
 3. Confirm or leave supplier Udyam registration **`Not confirmed`**, then click **Fetch official guidance** to populate **Section 08 (`Procedural Guidance`)** verbatim from `*.gov.in` / `*.nic.in` sources.
 
-See [`DEMO.md`](file:///c:/Users/killc/OneDrive/Desktop/Hackathon/DUESDESK/DEMO.md) for the step-by-step 2–3 minute presenter script.
+See [`DEMO.md`](DEMO.md) for the step-by-step 2–3 minute presenter script.
 
 ---
 
@@ -174,15 +174,15 @@ See [`DEMO.md`](file:///c:/Users/killc/OneDrive/Desktop/Hackathon/DUESDESK/DEMO.
 ### Default Offline Suites (Mocked External APIs)
 
 - **Server (`cd server; npm.cmd test` — `18` tests across `2` files):**
-  - [`server/tests/documentExtraction.test.js`](file:///c:/Users/killc/OneDrive/Desktop/Hackathon/DUESDESK/server/tests/documentExtraction.test.js) (`12` tests): health/security headers, demo PDF allow-list & path-traversal rejection, `%PDF` magic bytes & size/count limits, unreadable scan handling, PII redaction vs reference preservation, redacted-text evidence verification, deterministic Indian amount parser, malformed JSON retry, `503` vs labeled demo fallback, concurrency `<= 2`, Case B/C mocked end-to-end flows, `not_present` & hallucinated quote checks.
-  - [`server/tests/officialGuidance.test.js`](file:///c:/Users/killc/OneDrive/Desktop/Hackathon/DUESDESK/server/tests/officialGuidance.test.js) (`6` tests): `*.gov.in`/`*.nic.in` domain whitelist, redirect rejection, `45s` timeout + `2s` automatic 1-time retry, `401`/`429`/`500`/malformed JSON handling, `24h` success cache vs `<= 5m` failure cache, missing key resilience, nav-link boilerplate rejection (`no_relevant_passage`), and concurrency `<= 2`.
+  - [`server/tests/documentExtraction.test.js`](server/tests/documentExtraction.test.js) (`12` tests): health/security headers, demo PDF allow-list & path-traversal rejection, `%PDF` magic bytes & size/count limits, unreadable scan handling, PII redaction vs reference preservation, redacted-text evidence verification, deterministic Indian amount parser, malformed JSON retry, `503` vs labeled demo fallback, concurrency `<= 2`, Case B/C mocked end-to-end flows, `not_present` & hallucinated quote checks.
+  - [`server/tests/officialGuidance.test.js`](server/tests/officialGuidance.test.js) (`6` tests): `*.gov.in`/`*.nic.in` domain whitelist, redirect rejection, `45s` timeout + `2s` automatic 1-time retry, `401`/`429`/`500`/malformed JSON handling, `24h` success cache vs `<= 5m` failure cache, missing key resilience, nav-link boilerplate rejection (`no_relevant_passage`), and concurrency `<= 2`.
 - **Client & Shared Engines (`cd client; npm.cmd test` — `37` tests across `8` files):**
-  - [`tests/calculationEngine.test.js`](file:///c:/Users/killc/OneDrive/Desktop/Hackathon/DUESDESK/tests/calculationEngine.test.js) (`7` tests) & [`tests/reconciliationEngine.test.js`](file:///c:/Users/killc/OneDrive/Desktop/Hackathon/DUESDESK/tests/reconciliationEngine.test.js) (`4` tests) & [`tests/evidenceChecker.test.js`](file:///c:/Users/killc/OneDrive/Desktop/Hackathon/DUESDESK/tests/evidenceChecker.test.js) (`4` tests)
-  - [`client/src/utils/localDate.test.js`](file:///c:/Users/killc/OneDrive/Desktop/Hackathon/DUESDESK/client/src/utils/localDate.test.js) (`3` tests, including `01:30 IST` boundary safety)
-  - [`client/src/utils/extractionStatus.test.js`](file:///c:/Users/killc/OneDrive/Desktop/Hackathon/DUESDESK/client/src/utils/extractionStatus.test.js) (`4` tests)
-  - [`client/src/utils/caseTracking.test.js`](file:///c:/Users/killc/OneDrive/Desktop/Hackathon/DUESDESK/client/src/utils/caseTracking.test.js) (`6` tests)
-  - [`client/src/utils/recoveryReport.test.js`](file:///c:/Users/killc/OneDrive/Desktop/Hackathon/DUESDESK/client/src/utils/recoveryReport.test.js) (`8` tests)
-  - [`client/src/services/guidanceService.test.js`](file:///c:/Users/killc/OneDrive/Desktop/Hackathon/DUESDESK/client/src/services/guidanceService.test.js) (`1` test)
+  - [`tests/calculationEngine.test.js`](tests/calculationEngine.test.js) (`7` tests) & [`tests/reconciliationEngine.test.js`](tests/reconciliationEngine.test.js) (`4` tests) & [`tests/evidenceChecker.test.js`](tests/evidenceChecker.test.js) (`4` tests)
+  - [`client/src/utils/localDate.test.js`](client/src/utils/localDate.test.js) (`3` tests, including `01:30 IST` boundary safety)
+  - [`client/src/utils/extractionStatus.test.js`](client/src/utils/extractionStatus.test.js) (`4` tests)
+  - [`client/src/utils/caseTracking.test.js`](client/src/utils/caseTracking.test.js) (`6` tests)
+  - [`client/src/utils/recoveryReport.test.js`](client/src/utils/recoveryReport.test.js) (`8` tests)
+  - [`client/src/services/guidanceService.test.js`](client/src/services/guidanceService.test.js) (`1` test)
 
 ### Opt-In Live API Smoke Tests
 
@@ -223,3 +223,5 @@ On the generated PDF ingestion packs (`server/scripts/generateDemoPdfs.js`) eval
 - **Demo Case B (`4` PDFs):** `8` present fields extracted (`9` empty slots cleanly marked `not_present`), `8` evidence-verified against redacted PDF text, `2` flagged for human review, `0` missing required checks; reconciled balances matched Case B expectations (`₹1,50,000` claimed / `₹20,000` variance / `₹1,30,000` undisputed).
 - **Demo Case C (`1` PDF):** `2` present fields extracted (`2` `not_present`), `2` evidence-verified, `1` flagged for human review, `1` missing required check (`Due date missing: needs review, never guessed`), withholding undisputed balance safely (`null`).
 - **Live Olostep smoke (`npm.cmd run test:live:olostep`):** `https://odr.msme.gov.in/` returned `status: 'live'` in `15,799 ms`.
+
+- **Live AI extraction (Case B, 4 PDFs, one run):** 30 present fields extracted, 29 evidence-verified, 1 flagged for human review (the delivery shortfall), 10 absent fields collapsed as not present, reconciled balances matched expectations. Single run on synthetic documents; results can vary.
