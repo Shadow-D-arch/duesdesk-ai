@@ -22,19 +22,59 @@ export function createApp({
 } = {}) {
   const app = express();
 
+  if (process.env.VERCEL) {
+    app.set('trust proxy', 1);
+  }
+
   app.use(helmet());
 
+  const configuredOrigins = new Set(
+    String(envConfig.clientOrigin || '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean)
+  );
+  for (const vercelHost of [
+    process.env.VERCEL_URL,
+    process.env.VERCEL_BRANCH_URL,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+  ]) {
+    if (vercelHost && typeof vercelHost === 'string') {
+      configuredOrigins.add(`https://${vercelHost.replace(/^https?:\/\//, '').trim()}`);
+    }
+  }
+
   app.use(
-    cors({
-      origin(origin, callback) {
-        if (!origin || origin === envConfig.clientOrigin) {
-          return callback(null, true);
+    cors((req, callback) => {
+      const origin = req.headers.origin;
+      const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
+
+      if (!origin || configuredOrigins.has(origin)) {
+        return callback(null, { origin: true, methods });
+      }
+
+      const forwardedHost = String(
+        req.headers['x-forwarded-host'] || req.headers.host || ''
+      )
+        .split(',')[0]
+        .trim();
+
+      try {
+        const parsed = new URL(origin);
+        if (
+          forwardedHost &&
+          (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+          parsed.host === forwardedHost
+        ) {
+          return callback(null, { origin: true, methods });
         }
-        const err = new Error('Origin not allowed by CORS policy.');
-        err.statusCode = 403;
-        return callback(err);
-      },
-      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      } catch {
+        // Invalid Origin URL stays rejected below.
+      }
+
+      const err = new Error('Origin not allowed by CORS policy.');
+      err.statusCode = 403;
+      return callback(err);
     })
   );
 

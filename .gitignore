@@ -65,3 +65,6 @@ tmp/
 .taste-skill/
 .agent/
 .agents/
+
+# Vercel local CLI/build artifacts
+.vercel/
