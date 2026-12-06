@@ -27,6 +27,10 @@ function ensurePdfCanvasPolyfills() {
 async function getPdfParseClass() {
   if (!cachedPdfParseClass) {
     ensurePdfCanvasPolyfills();
+    const workerModule = await import('pdfjs-dist/legacy/build/pdf.worker.mjs');
+    if (typeof globalThis.pdfjsWorker === 'undefined') {
+      globalThis.pdfjsWorker = workerModule;
+    }
     const { PDFParse } = await import('pdf-parse');
     cachedPdfParseClass = PDFParse;
   }
