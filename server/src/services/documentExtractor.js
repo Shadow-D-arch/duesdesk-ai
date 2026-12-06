@@ -1,4 +1,37 @@
-import { PDFParse } from 'pdf-parse';
+let cachedPdfParseClass = null;
+
+function ensurePdfCanvasPolyfills() {
+  if (typeof globalThis.DOMMatrix === 'undefined') {
+    globalThis.DOMMatrix = class DOMMatrix {
+      constructor(init) {
+        this.a = 1;
+        this.b = 0;
+        this.c = 0;
+        this.d = 1;
+        this.e = 0;
+        this.f = 0;
+        if (Array.isArray(init) && init.length >= 6) {
+          [this.a, this.b, this.c, this.d, this.e, this.f] = init;
+        }
+      }
+    };
+  }
+  if (typeof globalThis.ImageData === 'undefined') {
+    globalThis.ImageData = class ImageData {};
+  }
+  if (typeof globalThis.Path2D === 'undefined') {
+    globalThis.Path2D = class Path2D {};
+  }
+}
+
+async function getPdfParseClass() {
+  if (!cachedPdfParseClass) {
+    ensurePdfCanvasPolyfills();
+    const { PDFParse } = await import('pdf-parse');
+    cachedPdfParseClass = PDFParse;
+  }
+  return cachedPdfParseClass;
+}
 import {
   MAX_EXTRACTED_TEXT_CHARS,
   MAX_PDF_PAGES,
@@ -66,6 +99,7 @@ export const REQUIRED_FIELDS_BY_DOC_TYPE = {
 };
 
 export async function extractPdfTextFromBuffer(buffer) {
+  const PDFParse = await getPdfParseClass();
   const parser = new PDFParse({ data: buffer });
   try {
     const result = await parser.getText();
