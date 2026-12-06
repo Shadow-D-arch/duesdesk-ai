@@ -109,17 +109,8 @@ export function GlassDocCard({
   const springRotateX = useSpring(rawRotateX, { stiffness: 180, damping: 18 });
   const springRotateY = useSpring(rawRotateY, { stiffness: 180, damping: 18 });
 
-  const spotRef = useRef(null);
-  const rafRef = useRef(0);
-  const latestCoordsRef = useRef({ x: 160, y: 120 });
   const [ripples, setRipples] = useState([]);
   const rippleIdRef = useRef(1);
-
-  useEffect(() => {
-    return () => {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-    };
-  }, []);
 
   useEffect(() => {
     if (!selected || prefersReduced) {
@@ -129,18 +120,7 @@ export function GlassDocCard({
     if (prefersReduced) {
       setRipples([]);
     }
-    if (!selected && spotRef.current) {
-      spotRef.current.style.opacity = '0';
-      spotRef.current.classList.remove('glass-doc-spot--visible');
-    }
   }, [selected, prefersReduced, rawRotateX, rawRotateY]);
-
-  const paintSpot = useCallback(() => {
-    rafRef.current = 0;
-    if (!spotRef.current) return;
-    const { x, y } = latestCoordsRef.current;
-    spotRef.current.style.transform = `translate3d(${Math.round(x - 180)}px, ${Math.round(y - 180)}px, 0)`;
-  }, []);
 
   const spawnRipplesAt = useCallback(
     (x, y) => {
@@ -162,24 +142,14 @@ export function GlassDocCard({
     setRipples((prev) => prev.filter((r) => r.id !== rippleId));
   }
 
-  function updatePointerLightAndTilt(e, rect) {
-    if (!rect.width || !rect.height) return;
+  function updatePointerTilt(e, rect) {
+    if (!rect.width || !rect.height || prefersReduced) return;
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
-    latestCoordsRef.current = { x, y };
-    if (!rafRef.current) {
-      rafRef.current = requestAnimationFrame(paintSpot);
-    }
-    if (spotRef.current && spotRef.current.style.opacity !== '1') {
-      spotRef.current.classList.add('glass-doc-spot--visible');
-      spotRef.current.style.opacity = '1';
-    }
-    if (!prefersReduced) {
-      const px = Math.min(Math.max(x / rect.width, 0), 1);
-      const py = Math.min(Math.max(y / rect.height, 0), 1);
-      rawRotateX.set((0.5 - py) * 12);
-      rawRotateY.set((px - 0.5) * 12);
-    }
+    const px = Math.min(Math.max(x / rect.width, 0), 1);
+    const py = Math.min(Math.max(y / rect.height, 0), 1);
+    rawRotateX.set((0.5 - py) * 12);
+    rawRotateY.set((px - 0.5) * 12);
   }
 
   function handlePointerEnter(e) {
@@ -189,23 +159,19 @@ export function GlassDocCard({
       onSelect(docId);
     }
     if (activateOnHover || selected) {
-      updatePointerLightAndTilt(e, e.currentTarget.getBoundingClientRect());
+      updatePointerTilt(e, e.currentTarget.getBoundingClientRect());
     }
   }
 
   function handlePointerMove(e) {
     if (e.pointerType !== 'mouse' || !isFineHoverDevice()) return;
     if (!activateOnHover && !selected) return;
-    updatePointerLightAndTilt(e, e.currentTarget.getBoundingClientRect());
+    updatePointerTilt(e, e.currentTarget.getBoundingClientRect());
   }
 
   function handlePointerLeave() {
     rawRotateX.set(0);
     rawRotateY.set(0);
-    if (spotRef.current) {
-      spotRef.current.classList.remove('glass-doc-spot--visible');
-      spotRef.current.style.opacity = '0';
-    }
   }
 
   function handlePointerDown(e) {
@@ -312,10 +278,6 @@ export function GlassDocCard({
           <span className="glass-doc-card__amber-ring" aria-hidden="true" />
 
           <div className="glass-doc-card__clips" aria-hidden="true">
-            <div ref={spotRef} className="glass-doc-spot">
-              <span className="glass-doc-spot__core" />
-            </div>
-
             {ripples.map((r) => (
               <span
                 key={r.id}

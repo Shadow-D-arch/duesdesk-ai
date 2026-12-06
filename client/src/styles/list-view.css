@@ -136,6 +136,10 @@
   scrollbar-color: rgba(34, 211, 197, 0.48) rgba(10, 16, 20, 0.65);
 }
 
+.workspace-split__right > * {
+  flex-shrink: 0;
+}
+
 .workspace-split__right::-webkit-scrollbar,
 .desk-inspector-inline::-webkit-scrollbar {
   width: 8px;

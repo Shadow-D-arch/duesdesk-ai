@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CURSOR_ACTIVE_HTML_CLASS,
   isCursorParamDisabled,
   isInsideGlassCard,
+  isInteractiveCursorTarget,
+  isTextInputTarget,
   shouldEnableCursorGlow,
+  syncHtmlCursorClass,
 } from './cursorGlowPolicy.js';
 
 describe('CursorGlow enable/disable policy', () => {
@@ -50,5 +54,44 @@ describe('CursorGlow enable/disable policy', () => {
     expect(isInsideGlassCard(insideCard)).toBe(true);
     expect(isInsideGlassCard(outsideCard)).toBe(false);
     expect(isInsideGlassCard(null)).toBe(false);
+  });
+
+  it('manages html cursor-glow--active class lifecycle cleanly', () => {
+    const classes = new Set();
+    const fakeDoc = {
+      documentElement: {
+        classList: {
+          add: (c) => classes.add(c),
+          remove: (c) => classes.delete(c),
+        },
+      },
+    };
+    // Inactive initially
+    expect(classes.has(CURSOR_ACTIVE_HTML_CLASS)).toBe(false);
+    // Added on first fine pointer move
+    expect(syncHtmlCursorClass(fakeDoc, true)).toBe(true);
+    expect(classes.has(CURSOR_ACTIVE_HTML_CLASS)).toBe(true);
+    // Removed on touch event / reduced motion / unmount
+    expect(syncHtmlCursorClass(fakeDoc, false)).toBe(false);
+    expect(classes.has(CURSOR_ACTIVE_HTML_CLASS)).toBe(false);
+  });
+
+  it('distinguishes text-entry controls from interactive cursor targets', () => {
+    const textInput = {
+      closest: (sel) => (sel.includes('textarea') ? {} : null),
+    };
+    const buttonEl = {
+      closest: (sel) => (sel.includes('button') && !sel.includes('textarea') ? {} : null),
+    };
+    const editableEl = { isContentEditable: true, closest: () => null };
+
+    expect(isTextInputTarget(textInput)).toBe(true);
+    expect(isInteractiveCursorTarget(textInput)).toBe(false);
+
+    expect(isTextInputTarget(editableEl)).toBe(true);
+    expect(isInteractiveCursorTarget(editableEl)).toBe(false);
+
+    expect(isTextInputTarget(buttonEl)).toBe(false);
+    expect(isInteractiveCursorTarget(buttonEl)).toBe(true);
   });
 });

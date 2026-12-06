@@ -7,6 +7,10 @@ export function StageRail({ stages = [], onSelectStage }) {
         const isActive = stage.active;
         const isLocked = !stage.unlocked;
         const isCompleted = stage.completed && !isActive;
+        const prevStage = index > 0 ? stages[index - 1] : null;
+        const prevStepLabel = prevStage
+          ? prevStage.label.charAt(0) + prevStage.label.slice(1).toLowerCase()
+          : 'previous step';
 
         return (
           <button
@@ -21,7 +25,7 @@ export function StageRail({ stages = [], onSelectStage }) {
             disabled={isLocked}
             title={
               isLocked
-                ? `Complete earlier steps to unlock ${stage.title}`
+                ? `Finish ${prevStepLabel} first`
                 : stage.title
             }
             onClick={() => {

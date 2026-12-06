@@ -66,17 +66,11 @@
   border-color: var(--dd-teal-border);
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.42);
   flex-shrink: 0;
-  max-height: min(45vh, 45%);
+  max-height: 40vh;
   overflow-y: auto;
   scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: rgba(34, 211, 197, 0.48) rgba(10, 16, 20, 0.65);
-}
-
-@media (max-width: 1100px) {
-  .desk-inspector-inline {
-    max-height: 45vh;
-  }
 }
 
 .desk-insights-accordion {

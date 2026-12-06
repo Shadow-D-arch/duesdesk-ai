@@ -80,6 +80,18 @@ export function UploadStage({
   const [dragging, setDragging] = useState(false);
   const [uploadErrors, setUploadErrors] = useState([]);
   const [selectedUploadType, setSelectedUploadType] = useState('invoice');
+  const [uploadExpanded, setUploadExpanded] = useState(false);
+
+  const docs = caseRecord.documents || [];
+  const extractedDocsCount = docs.filter(
+    (d) =>
+      d.extractStatus &&
+      d.extractStatus !== 'ready' &&
+      d.extractStatus !== 'uploading'
+  ).length;
+  const hasExtractedDocs =
+    (caseRecord.extractedFields || []).length > 0 || extractedDocsCount > 0;
+  const showDropzoneControls = !hasExtractedDocs || uploadExpanded;
 
   async function handleIncomingFileList(fileList) {
     const errors = [];
@@ -206,79 +218,119 @@ export function UploadStage({
         )}
       </div>
 
-      <div style={{ position: 'relative', zIndex: 4, display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
-        <label htmlFor="upload-doc-type" className="field-label">
-          Default document tag:
-        </label>
-        <select
-          id="upload-doc-type"
-          className="field-select"
-          style={{ width: 'auto', minWidth: 210 }}
-          value={selectedUploadType}
-          onChange={(e) => setSelectedUploadType(e.target.value)}
-        >
-          {DOCUMENT_TYPES.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.label}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div
-        className={`dropzone${dragging ? ' dropzone--active' : ''}`}
-        style={{ position: 'relative', zIndex: 4 }}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDragging(false);
-          handleIncomingFileList(e.dataTransfer.files);
-        }}
-      >
-        <FileUp size={24} color="var(--dd-teal)" aria-hidden="true" />
-        <div>
-          <strong>Drag &amp; drop text PDFs here (up to 6 files, 5 MB each)</strong>
-          <p className="field-hint">
-            Or browse local PDFs · Redacts PII/bank IDs before NVIDIA extraction · Verifies verbatim source quotes
-          </p>
-        </div>
-        <input
-          ref={inputRef}
-          type="file"
-          multiple
-          accept=".pdf,application/pdf"
-          className="sr-only"
-          aria-label="Choose PDF evidence documents"
-          onChange={(e) => {
-            handleIncomingFileList(e.target.files);
-            e.target.value = '';
+      {hasExtractedDocs && (
+        <div
+          className="recon-check-card"
+          data-upload-compact-summary
+          style={{
+            position: 'relative',
+            zIndex: 4,
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 10,
+            flexWrap: 'wrap',
           }}
-        />
-        <div className="btn-group">
+        >
+          <div>
+            <strong style={{ fontSize: 13.5 }}>
+              {docs.length} document{docs.length === 1 ? '' : 's'} extracted
+            </strong>
+            <div className="field-hint">
+              Continue to Extract below or expand the uploader to add or replace PDF files.
+            </div>
+          </div>
           <button
             type="button"
             className="btn btn--compact"
-            disabled={extracting}
-            onClick={() => inputRef.current?.click()}
+            data-upload-expand-btn
+            aria-expanded={uploadExpanded}
+            onClick={() => setUploadExpanded((prev) => !prev)}
           >
-            Browse PDFs
-          </button>
-          <button
-            type="button"
-            className="btn btn--compact"
-            data-load-demo-docs
-            disabled={extracting}
-            onClick={() => onLoadDemoDocs('case-b')}
-          >
-            <Download size={14} aria-hidden="true" />
-            <span>Load demo documents</span>
+            <FileUp size={13} aria-hidden="true" />
+            <span>{uploadExpanded ? 'Hide uploader' : 'Add or replace documents'}</span>
           </button>
         </div>
-      </div>
+      )}
+
+      {showDropzoneControls && (
+        <>
+          <div style={{ position: 'relative', zIndex: 4, display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+            <label htmlFor="upload-doc-type" className="field-label">
+              Default document tag:
+            </label>
+            <select
+              id="upload-doc-type"
+              className="field-select"
+              style={{ width: 'auto', minWidth: 210 }}
+              value={selectedUploadType}
+              onChange={(e) => setSelectedUploadType(e.target.value)}
+            >
+              {DOCUMENT_TYPES.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div
+            className={`dropzone${dragging ? ' dropzone--active' : ''}`}
+            data-upload-dropzone
+            style={{ position: 'relative', zIndex: 4 }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragging(false);
+              handleIncomingFileList(e.dataTransfer.files);
+            }}
+          >
+            <FileUp size={24} color="var(--dd-teal)" aria-hidden="true" />
+            <div>
+              <strong>Drag &amp; drop text PDFs here (up to 6 files, 5 MB each)</strong>
+              <p className="field-hint">
+                Or browse local PDFs · Redacts PII/bank IDs before NVIDIA extraction · Verifies verbatim source quotes
+              </p>
+            </div>
+            <input
+              ref={inputRef}
+              type="file"
+              multiple
+              accept=".pdf,application/pdf"
+              className="sr-only"
+              aria-label="Choose PDF evidence documents"
+              onChange={(e) => {
+                handleIncomingFileList(e.target.files);
+                e.target.value = '';
+              }}
+            />
+            <div className="btn-group">
+              <button
+                type="button"
+                className="btn btn--compact"
+                disabled={extracting}
+                onClick={() => inputRef.current?.click()}
+              >
+                Browse PDFs
+              </button>
+              <button
+                type="button"
+                className="btn btn--compact"
+                data-load-demo-docs
+                disabled={extracting}
+                onClick={() => onLoadDemoDocs('case-b')}
+              >
+                <Download size={14} aria-hidden="true" />
+                <span>Load demo documents</span>
+              </button>
+            </div>
+          </div>
+        </>
+      )}
 
       {(uploadErrors.length > 0 || extractError) && (
         <div className="panel panel--danger" role="alert" style={{ position: 'relative', zIndex: 4, padding: 12 }}>

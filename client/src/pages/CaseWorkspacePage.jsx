@@ -33,6 +33,8 @@ import {
 } from '../utils/recoveryReport.js';
 import {
   checkCaseDetailsAgainstInvoice,
+  clampStageToAllowed,
+  getFurthestAllowedStage,
   getStageProgressState,
   getStickyActionBarState,
   syncDatesFromVerifiedInvoiceFields,
@@ -84,20 +86,36 @@ export function CaseWorkspacePage() {
 
   const viewMode =
     devMode && userViewMode ? userViewMode : shouldDefaultToList ? 'list' : 'desk';
-  const activeStage = caseRecord?.activeStage || 'upload';
+  const requestedStage = searchParams.get('stage');
+  const lastRequestedStageRef = useRef(null);
+  const rawStageCandidate =
+    requestedStage &&
+    requestedStage !== lastRequestedStageRef.current &&
+    ['upload', 'extract', 'validate', 'reconcile', 'review'].includes(requestedStage)
+      ? requestedStage
+      : caseRecord?.activeStage || 'upload';
+  const activeStage = caseRecord
+    ? clampStageToAllowed(rawStageCandidate, caseRecord)
+    : 'upload';
 
   const stages = useMemo(
-    () => (caseRecord ? getStageProgressState(caseRecord) : []),
-    [caseRecord]
+    () =>
+      caseRecord
+        ? getStageProgressState({ ...caseRecord, activeStage })
+        : [],
+    [caseRecord, activeStage]
   );
 
   const stickyAction = useMemo(
     () =>
-      getStickyActionBarState(caseRecord, {
-        stagedFileCount: Object.keys(inMemoryFiles).length,
-        extracting,
-      }),
-    [caseRecord, inMemoryFiles, extracting]
+      getStickyActionBarState(
+        caseRecord ? { ...caseRecord, activeStage } : caseRecord,
+        {
+          stagedFileCount: Object.keys(inMemoryFiles).length,
+          extracting,
+        }
+      ),
+    [caseRecord, activeStage, inMemoryFiles, extracting]
   );
 
   const deskNodes = useMemo(
@@ -109,24 +127,35 @@ export function CaseWorkspacePage() {
     [deskNodes, inspectedDocId]
   );
 
-  const requestedStage = searchParams.get('stage');
   useEffect(() => {
+    if (!caseRecord) return;
     if (
-      caseRecord &&
       requestedStage &&
       ['upload', 'extract', 'validate', 'reconcile', 'review'].includes(requestedStage)
     ) {
-      if (caseRecord.activeStage !== requestedStage) {
+      const clamped = clampStageToAllowed(requestedStage, caseRecord);
+      lastRequestedStageRef.current = clamped;
+      if (caseRecord.activeStage !== clamped) {
         updateCase(caseRecord.id, (prev) => ({
           ...prev,
-          activeStage: requestedStage,
+          activeStage: clampStageToAllowed(requestedStage, prev),
         }));
       }
-      const cleaned = new URLSearchParams(searchParams);
-      cleaned.delete('stage');
-      setSearchParams(cleaned, { replace: true });
+      if (requestedStage !== clamped) {
+        const nextParams = new URLSearchParams(searchParams);
+        nextParams.set('stage', clamped);
+        setSearchParams(nextParams, { replace: true });
+      }
+    } else {
+      lastRequestedStageRef.current = null;
+      if (caseRecord.activeStage && caseRecord.activeStage !== activeStage) {
+        updateCase(caseRecord.id, (prev) => ({
+          ...prev,
+          activeStage: clampStageToAllowed(prev.activeStage, prev),
+        }));
+      }
     }
-  }, [caseRecord, requestedStage, updateCase, searchParams, setSearchParams]);
+  }, [caseRecord, requestedStage, activeStage, updateCase, searchParams, setSearchParams]);
 
   useEffect(() => {
     if (!caseRecord) return;
@@ -176,16 +205,22 @@ export function CaseWorkspacePage() {
   const handleSelectStage = useCallback(
     (stageId) => {
       clearUndoMissing();
-      if (stageId === 'reconcile') {
+      if (!caseRecord) return;
+      const safeStage = clampStageToAllowed(stageId, caseRecord);
+      if (safeStage === 'reconcile') {
         setReconcileRunNonce((n) => n + 1);
       }
-      if (!caseRecord) return;
       updateCase(caseRecord.id, (prev) => ({
         ...prev,
-        activeStage: stageId,
+        activeStage: clampStageToAllowed(stageId, prev),
       }));
+      if (searchParams.get('stage')) {
+        const nextParams = new URLSearchParams(searchParams);
+        nextParams.set('stage', safeStage);
+        setSearchParams(nextParams, { replace: true });
+      }
     },
-    [caseRecord, clearUndoMissing, updateCase]
+    [caseRecord, clearUndoMissing, searchParams, setSearchParams, updateCase]
   );
 
   function handleInspectDoc(docId) {

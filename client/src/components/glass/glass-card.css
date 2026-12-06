@@ -151,45 +151,6 @@
   opacity: 1;
 }
 
-/* 360px Radial-Gradient Amber Cursor Spot */
-.glass-doc-spot {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 360px;
-  height: 360px;
-  border-radius: 50%;
-  pointer-events: none;
-  opacity: 0;
-  will-change: transform, opacity;
-  background: radial-gradient(
-    circle at 50% 50%,
-    rgba(255, 195, 77, 0.45) 0%,
-    rgba(255, 150, 0, 0.22) 30%,
-    rgba(255, 122, 0, 0.08) 54%,
-    rgba(255, 122, 0, 0) 74%
-  );
-  transition: opacity 250ms var(--glass-ease);
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.glass-doc-spot--visible {
-  transition: opacity 150ms var(--glass-ease);
-}
-
-.glass-doc-spot__core {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: rgba(255, 240, 200, 0.92);
-  box-shadow:
-    0 0 18px 6px rgba(255, 190, 64, 0.72),
-    0 0 42px 14px rgba(255, 150, 0, 0.42);
-}
-
 /* Click Concentric Ripple Rings */
 @keyframes glassDocRippleExpand {
   0% {

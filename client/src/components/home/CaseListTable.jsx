@@ -3,7 +3,10 @@ import { ArrowRight, Download, MoreHorizontal, Trash2 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { formatINR } from '@shared/constants/money.js';
 import { StatusBadge } from '../common/StatusBadge.jsx';
-import { findCaseFormatWarnings } from '../../utils/workspaceActions.js';
+import {
+  findCaseFormatWarnings,
+  resolveDefaultLandingStage,
+} from '../../utils/workspaceActions.js';
 
 export function CaseListTable({
   cases,
@@ -110,6 +113,8 @@ export function CaseListTable({
       <div className="case-list">
         {cases.map((item) => {
           const isMenuOpen = openMenuCaseId === item.id;
+          const landingStage = resolveDefaultLandingStage(item);
+          const caseTargetUrl = `/cases/${item.id}?stage=${landingStage}`;
           return (
             <article
               key={item.id}
@@ -123,12 +128,12 @@ export function CaseListTable({
                 ) {
                   return;
                 }
-                navigate(`/cases/${item.id}`);
+                navigate(caseTargetUrl);
               }}
             >
               <div className="case-card__top">
                 <div>
-                  <Link to={`/cases/${item.id}`} className="case-card__title">
+                  <Link to={caseTargetUrl} className="case-card__title">
                     {item.title}
                   </Link>
                   <div className="case-card__meta">
@@ -186,7 +191,7 @@ export function CaseListTable({
               <div className="case-card__footer" data-case-overflow-wrap>
                 <div className="btn-group">
                   <Link
-                    to={`/cases/${item.id}`}
+                    to={caseTargetUrl}
                     className="btn btn--primary btn--compact"
                     data-open-case={item.id}
                   >

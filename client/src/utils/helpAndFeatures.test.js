@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HELP_ENTRIES } from '../data/helpContent.js';
+import { HELP_ENTRIES, HELP_GITHUB_ISSUE_URL } from '../data/helpContent.js';
 import { createSyntheticCaseB, createSyntheticCaseC } from '../data/syntheticCases.js';
 import {
   canMarkFieldNotInDocument,
@@ -8,8 +8,19 @@ import {
   validateEditedFieldInput,
 } from './extractedFieldEdit.js';
 import { getFieldStatusMeta, getValidationGateState } from './extractionStatus.js';
-import { computeNextStepGuidance, searchHelpEntries } from './helpGuide.js';
-import { getStickyActionBarState } from './workspaceActions.js';
+import {
+  buildGithubIssueUrl,
+  computeNextStepGuidance,
+  searchHelpEntries,
+} from './helpGuide.js';
+import {
+  clampStageToAllowed,
+  deriveConcisePendingActions,
+  getFurthestAllowedStage,
+  getStageProgressState,
+  getStickyActionBarState,
+  resolveDefaultLandingStage,
+} from './workspaceActions.js';
 
 describe('Checklist needs confirmation parity with gate and action bar', () => {
   it('never disagrees on sample Case B with handwritten-remark field or synthetic review status variants', () => {
@@ -147,7 +158,7 @@ describe('Built-in Help Guide search and "What should I do now?" guidance', () =
   });
 
   it('computes accurate "What should I do now?" next steps across case stages', () => {
-    expect(computeNextStepGuidance(null).summary).toBe('Create a case or try the sample case.');
+    expect(computeNextStepGuidance(null)).toBeNull();
 
     const sampleB = createSyntheticCaseB();
     const emptyDocsCase = { ...sampleB, documents: [], extractedFields: [] };
@@ -194,5 +205,91 @@ describe('Built-in Help Guide search and "What should I do now?" guidance', () =
     const stepC = computeNextStepGuidance(sampleC);
     expect(stepC.stageId).toBe('extract');
     expect(stepC.summary).toContain('review');
+  });
+
+  it('resolves data-driven default landing stage for opening cases from Home', () => {
+    const sampleB = createSyntheticCaseB();
+    expect(resolveDefaultLandingStage({ ...sampleB, documents: [], extractedFields: [], activeStage: 'upload' })).toBe('upload');
+    expect(resolveDefaultLandingStage({ ...sampleB, activeStage: 'extract' })).toBe('validate');
+
+    const completedCase = {
+      ...sampleB,
+      activeStage: 'review',
+      draftApproved: true,
+      status: 'Closed',
+      extractedFields: sampleB.extractedFields.map((f) => ({ ...f, confirmed: true, needsReview: false })),
+      reconciliation: {
+        discrepancies: [{ id: 'd1', decision: 'confirm' }],
+      },
+    };
+    expect(resolveDefaultLandingStage(completedCase)).toBe('review');
+  });
+
+  it('builds a clean GitHub issue URL capped at 100 title chars with zero case data or emails', () => {
+    const longQ =
+      'Why is my ₹2,00,000 invoice mismatch stuck when contacting accounts@kaveri.example about INV-2026-0814 across extra long text padding that exceeds limit?';
+    const urlStr = buildGithubIssueUrl(longQ, 'reconcile');
+    expect(urlStr.startsWith(`${HELP_GITHUB_ISSUE_URL}?`)).toBe(true);
+
+    const parsed = new URL(urlStr);
+    const title = parsed.searchParams.get('title') || '';
+    const body = parsed.searchParams.get('body') || '';
+
+    expect(title.startsWith('DuesDesk question: ')).toBe(true);
+    expect(title.length).toBeLessThanOrEqual(100);
+    expect(body).toContain('Question:');
+    expect(body).toContain('What I was doing (step name only):');
+    expect(body).toContain('Reconcile');
+    expect(body).not.toContain('accounts@kaveri.example');
+    expect(body).toContain('[email removed]');
+  });
+
+  it('enforces getFurthestAllowedStage across StageRail, deep links, sample Case C, and Pending Actions links', () => {
+    const sampleB = createSyntheticCaseB();
+    // Sample B has 1 Needs-review field (Accepted Delivery Value) -> locked at validate
+    expect(getFurthestAllowedStage(sampleB)).toBe('validate');
+    expect(clampStageToAllowed('reconcile', sampleB)).toBe('validate');
+    expect(clampStageToAllowed('review', sampleB)).toBe('validate');
+    const railB = getStageProgressState(sampleB);
+    expect(railB.find((s) => s.id === 'reconcile')?.unlocked).toBe(false);
+    expect(railB.find((s) => s.id === 'review')?.unlocked).toBe(false);
+    expect(railB.find((s) => s.id === 'upload')?.unlocked).toBe(true);
+
+    // Sample Case C (missing due date & delivery proof) stays locked at validate even with ?stage=review
+    const sampleC = createSyntheticCaseC();
+    expect(getFurthestAllowedStage(sampleC)).toBe('validate');
+    expect(clampStageToAllowed('review', { ...sampleC, activeStage: 'review' })).toBe('validate');
+
+    // Overdue Pending Action on a case blocked at validate never links to locked Review stage
+    const overdueBlockedCase = {
+      ...sampleB,
+      dueDate: '2026-11-30',
+      reconciliation: {
+        discrepancies: sampleB.discrepancies,
+      },
+      financials: {
+        invoiceBalanceClaimedPaise: 15000000,
+        discrepancyUnderReviewPaise: 2000000,
+        totalPaidPaise: 5000000,
+      },
+    };
+    const pending = deriveConcisePendingActions([overdueBlockedCase], '2026-12-06');
+    expect(pending).toHaveLength(1);
+    expect(pending[0].targetStage).toBe('validate');
+
+    // Fully resolved case (fields confirmed & discrepancy decided) unlocks Review
+    const fullyResolved = {
+      ...sampleB,
+      extractedFields: sampleB.extractedFields.map((f) => ({
+        ...f,
+        confirmed: true,
+        needsReview: false,
+      })),
+      reconciliation: {
+        discrepancies: [{ id: 'disc-delivery-shortfall', decision: 'confirm', variancePaise: 2000000 }],
+      },
+    };
+    expect(getFurthestAllowedStage(fullyResolved)).toBe('review');
+    expect(resolveDefaultLandingStage(fullyResolved)).toBe('review');
   });
 });

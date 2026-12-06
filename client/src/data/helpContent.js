@@ -1,3 +1,6 @@
+export const HELP_GITHUB_ISSUE_URL =
+  'https://github.com/Shadow-D-arch/duesdesk-ai/issues/new';
+
 export const HELP_ENTRIES = [
   {
     id: 'badges',

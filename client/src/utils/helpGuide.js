@@ -1,6 +1,16 @@
-import { HELP_ENTRIES } from '../data/helpContent.js';
+import { HELP_ENTRIES, HELP_GITHUB_ISSUE_URL } from '../data/helpContent.js';
 import { getValidationGateState } from './extractionStatus.js';
 import { checkCaseDetailsAgainstInvoice } from './workspaceActions.js';
+
+const SAFE_STAGE_LABELS = {
+  upload: 'Upload',
+  extract: 'Extract',
+  validate: 'Validate',
+  reconcile: 'Reconcile',
+  review: 'Review',
+  home: 'Cases list',
+  new_case: 'Create case',
+};
 
 const STOP_WORDS = new Set([
   'a',
@@ -95,12 +105,7 @@ export function searchHelpEntries(query, entries = HELP_ENTRIES, limit = 3) {
 
 export function computeNextStepGuidance(caseRecord) {
   if (!caseRecord) {
-    return {
-      summary: 'Create a case or try the sample case.',
-      buttonLabel: 'Create a case',
-      actionType: 'home_new',
-      stageId: null,
-    };
+    return null;
   }
 
   const docs = caseRecord.documents || [];
@@ -186,4 +191,32 @@ export function computeNextStepGuidance(caseRecord) {
     actionType: 'stage_review_tracking',
     stageId: 'review',
   };
+}
+
+/**
+ * Builds a privacy-safe pre-filled GitHub issue URL from only the typed question
+ * (title capped at 100 chars) and the step name. Never includes case data or emails.
+ */
+export function buildGithubIssueUrl(question = '', stageId = '') {
+  const cleanedQuestion = String(question ?? '')
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email removed]')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const safeStep = SAFE_STAGE_LABELS[String(stageId || '').toLowerCase()] || 'General';
+
+  const rawTitle = cleanedQuestion
+    ? `DuesDesk question: ${cleanedQuestion}`
+    : 'DuesDesk question:';
+  const title = rawTitle.slice(0, 100).trimEnd();
+
+  const body = [
+    'Question:',
+    cleanedQuestion || '(write your question here)',
+    '',
+    'What I was doing (step name only):',
+    safeStep,
+  ].join('\n');
+
+  const params = new URLSearchParams({ title, body });
+  return `${HELP_GITHUB_ISSUE_URL}?${params.toString()}`;
 }

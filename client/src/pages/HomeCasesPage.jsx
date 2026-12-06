@@ -1,15 +1,21 @@
 import { useMemo, useState } from 'react';
-import { Plus, Sparkles } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { PolicyDisclaimer } from '../components/common/PolicyDisclaimer.jsx';
 import { CaseListTable } from '../components/home/CaseListTable.jsx';
 import { PendingActionsPanel } from '../components/home/PendingActionsPanel.jsx';
 import { useCaseStore } from '../context/CaseStoreContext.jsx';
+import {
+  createSyntheticCaseA,
+  createSyntheticCaseB,
+  createSyntheticCaseC,
+} from '../data/syntheticCases.js';
 import { resolveDevMode } from '../utils/devMode.js';
 import {
   CASE_FILTER_GROUPS,
   countCasesByGroup,
   filterCasesByGroup,
+  resolveDefaultLandingStage,
 } from '../utils/workspaceActions.js';
 
 export function HomeCasesPage() {
@@ -31,14 +37,17 @@ export function HomeCasesPage() {
     [cases, filterGroup]
   );
 
-  async function handleTrySampleCase() {
-    const id = await loadSyntheticCase('B');
-    navigate(`/cases/${id}?stage=reconcile`);
-  }
-
   async function handleLoadSynthetic(key) {
     const id = await loadSyntheticCase(key);
-    navigate(`/cases/${id}`);
+    const fallbackSample =
+      key === 'A'
+        ? createSyntheticCaseA()
+        : key === 'C'
+          ? createSyntheticCaseC()
+          : createSyntheticCaseB();
+    const created = cases.find((c) => c.id === id) || fallbackSample;
+    const stage = resolveDefaultLandingStage(created);
+    navigate(`/cases/${id}?stage=${stage}`);
   }
 
   return (
@@ -52,15 +61,6 @@ export function HomeCasesPage() {
         </div>
 
         <div className="btn-group">
-          <button
-            type="button"
-            className="btn btn--compact"
-            data-try-sample-case
-            onClick={handleTrySampleCase}
-          >
-            <Sparkles size={14} aria-hidden="true" />
-            <span>Try a sample case</span>
-          </button>
           <Link to="/cases/new" className="btn btn--primary" data-home-new-case>
             <Plus size={15} aria-hidden="true" />
             <span>New Case</span>
@@ -120,9 +120,11 @@ export function HomeCasesPage() {
               aria-pressed={isActive}
               onClick={() => setFilterGroup(grp.id)}
             >
-              <span>{grp.label}</span>
-              <span className="mono" style={{ opacity: 0.78 }}>
-                ({count})
+              <span>
+                {grp.label}{' '}
+                <span className="mono" style={{ opacity: 0.78 }}>
+                  ({count})
+                </span>
               </span>
             </button>
           );

@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, HelpCircle, Search, X } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { ChevronDown, ChevronRight, ExternalLink, HelpCircle, Search, X } from 'lucide-react';
 import { HELP_ENTRIES } from '../../data/helpContent.js';
-import { computeNextStepGuidance, searchHelpEntries } from '../../utils/helpGuide.js';
+import {
+  buildGithubIssueUrl,
+  computeNextStepGuidance,
+  searchHelpEntries,
+} from '../../utils/helpGuide.js';
 import { useHelp } from '../../context/HelpContext.jsx';
 
 export function HelpDrawer() {
@@ -13,7 +16,6 @@ export function HelpDrawer() {
     closeHelp,
     triggerNextStepAction,
   } = useHelp();
-  const navigate = useNavigate();
 
   const [query, setQuery] = useState('');
   const [expandedAccordionIds, setExpandedAccordionIds] = useState(() => new Set());
@@ -73,7 +75,8 @@ export function HelpDrawer() {
 
   const trimmedQuery = query.trim();
   const searchResults = trimmedQuery ? searchHelpEntries(trimmedQuery, HELP_ENTRIES, 3) : [];
-  const nextStep = computeNextStepGuidance(activeCase);
+  const nextStep = activeCase ? computeNextStepGuidance(activeCase) : null;
+  const githubIssueHref = buildGithubIssueUrl(trimmedQuery, activeCase?.activeStage || 'home');
 
   function toggleAccordion(entryId) {
     setExpandedAccordionIds((prev) => {
@@ -88,12 +91,9 @@ export function HelpDrawer() {
   }
 
   function handleNextStepClick() {
-    if (!activeCase || nextStep.actionType === 'home_new') {
-      closeHelp();
-      navigate('/cases/new');
-      return;
+    if (nextStep) {
+      triggerNextStepAction(nextStep);
     }
-    triggerNextStepAction(nextStep);
   }
 
   return (
@@ -133,23 +133,25 @@ export function HelpDrawer() {
         </div>
 
         <div className="help-drawer__body">
-          {/* (a) What should I do now? */}
-          <section className="panel panel--amber" style={{ padding: 13, gap: 8 }} data-help-next-step>
-            <strong style={{ fontSize: 13 }}>What should I do now?</strong>
-            <p className="field-hint" style={{ color: 'var(--dd-ink-primary)', fontSize: 13 }}>
-              {nextStep.summary}
-            </p>
-            <div>
-              <button
-                type="button"
-                className="btn btn--primary btn--compact"
-                data-help-next-action
-                onClick={handleNextStepClick}
-              >
-                {nextStep.buttonLabel}
-              </button>
-            </div>
-          </section>
+          {/* (a) Case-specific guidance only inside an active case workspace */}
+          {activeCase && nextStep && (
+            <section className="panel panel--amber" style={{ padding: 13, gap: 8 }} data-help-next-step>
+              <strong style={{ fontSize: 13 }}>What should I do now?</strong>
+              <p className="field-hint" style={{ color: 'var(--dd-ink-primary)', fontSize: 13 }}>
+                {nextStep.summary}
+              </p>
+              <div>
+                <button
+                  type="button"
+                  className="btn btn--primary btn--compact"
+                  data-help-next-action
+                  onClick={handleNextStepClick}
+                >
+                  {nextStep.buttonLabel}
+                </button>
+              </div>
+            </section>
+          )}
 
           {/* (b) Ask a question */}
           <section className="panel" style={{ padding: 13, gap: 10 }} data-help-search-section>
@@ -179,7 +181,31 @@ export function HelpDrawer() {
                 {searchResults.length === 0 ? (
                   <div className="recon-check-card" role="status" data-help-no-match>
                     <strong>I could not find that in the guide</strong>
-                    <span className="field-hint">
+                    <div
+                      className="recon-check-card"
+                      style={{ marginTop: 6, padding: 10, gap: 6 }}
+                      data-help-github-card
+                    >
+                      <strong style={{ fontSize: 12.5 }}>
+                        Can&apos;t find your answer? Ask on GitHub
+                      </strong>
+                      <div>
+                        <a
+                          href={githubIssueHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn btn--primary btn--compact"
+                          data-help-github-link
+                        >
+                          <span>Ask on GitHub</span>
+                          <ExternalLink size={12} aria-hidden="true" />
+                        </a>
+                      </div>
+                      <span className="field-hint">
+                        Opens GitHub. A free GitHub account is needed to post.
+                      </span>
+                    </div>
+                    <span className="field-hint" style={{ marginTop: 6 }}>
                       Browse all built-in topics below:
                     </span>
                     <div className="btn-group" style={{ marginTop: 4 }}>
@@ -203,20 +229,46 @@ export function HelpDrawer() {
                     </div>
                   </div>
                 ) : (
-                  searchResults.map((entry) => (
+                  <>
+                    {searchResults.map((entry) => (
+                      <div
+                        key={entry.id}
+                        className="recon-check-card"
+                        data-help-answer={entry.id}
+                      >
+                        <strong style={{ fontSize: 13, color: 'var(--dd-teal)' }}>
+                          {entry.title}
+                        </strong>
+                        <p className="field-hint" style={{ color: 'var(--dd-ink-primary)', lineHeight: 1.5 }}>
+                          {entry.body}
+                        </p>
+                      </div>
+                    ))}
                     <div
-                      key={entry.id}
                       className="recon-check-card"
-                      data-help-answer={entry.id}
+                      style={{ padding: 10, gap: 6 }}
+                      data-help-github-card
                     >
-                      <strong style={{ fontSize: 13, color: 'var(--dd-teal)' }}>
-                        {entry.title}
+                      <strong style={{ fontSize: 12.5 }}>
+                        Can&apos;t find your answer? Ask on GitHub
                       </strong>
-                      <p className="field-hint" style={{ color: 'var(--dd-ink-primary)', lineHeight: 1.5 }}>
-                        {entry.body}
-                      </p>
+                      <div>
+                        <a
+                          href={githubIssueHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn btn--compact"
+                          data-help-github-link
+                        >
+                          <span>Ask on GitHub</span>
+                          <ExternalLink size={12} aria-hidden="true" />
+                        </a>
+                      </div>
+                      <span className="field-hint">
+                        Opens GitHub. A free GitHub account is needed to post.
+                      </span>
                     </div>
-                  ))
+                  </>
                 )}
               </div>
             )}

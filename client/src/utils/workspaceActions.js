@@ -174,7 +174,7 @@ export function deriveConcisePendingActions(
         title: `${item.invoiceRef}: Overdue (${formatINR(invoiceBalance)})`,
         meta: `${item.buyerName} · ${reason}`,
         kind: 'followup',
-        targetStage: 'review',
+        targetStage: clampStageToAllowed('review', item),
       });
       continue;
     }
@@ -187,7 +187,7 @@ export function deriveConcisePendingActions(
         title: `${item.invoiceRef}: Decide on ${formatINR(discVariancePaise)} difference`,
         meta: `${item.buyerName} · Pending human decision`,
         kind: 'discrepancy',
-        targetStage: 'reconcile',
+        targetStage: clampStageToAllowed('reconcile', item),
       });
       continue;
     }
@@ -200,7 +200,10 @@ export function deriveConcisePendingActions(
         title: `${item.invoiceRef}: ${!item.dueDate ? 'Missing due date' : 'Missing evidence'}`,
         meta: `${item.buyerName} · ${missingCount || 1} gap(s) flagged`,
         kind: 'evidence',
-        targetStage: (item.documents || []).length > 0 ? 'validate' : 'upload',
+        targetStage: clampStageToAllowed(
+          (item.documents || []).length > 0 ? 'validate' : 'upload',
+          item
+        ),
       });
       continue;
     }
@@ -218,7 +221,7 @@ export function deriveConcisePendingActions(
             : `Status: ${item.status}`
         }`,
         kind: 'followup',
-        targetStage: 'review',
+        targetStage: clampStageToAllowed('review', item),
       });
     }
   }
@@ -541,18 +544,20 @@ export function findCaseFormatWarnings(caseRecord) {
   return warnings;
 }
 
+const STAGE_ORDER = ['upload', 'extract', 'validate', 'reconcile', 'review'];
+
 /**
- * Pure data-driven stage unlocks & checkmarks computed from caseRecord only
- * (zero reliance on transient UI/session state so reloads and seed cases work).
+ * Pure data-driven furthest allowed workflow stage computed solely from gates,
+ * extracted evidence, and discrepancy decisions (never self-unlocked by URL or activeStage).
  */
-export function getStageProgressState(caseRecord) {
-  const docs = caseRecord?.documents || [];
-  const fields = caseRecord?.extractedFields || [];
-  const activeStage = caseRecord?.activeStage || 'upload';
+export function getFurthestAllowedStage(caseRecord) {
+  if (!caseRecord) return 'upload';
+  const docs = caseRecord.documents || [];
+  const fields = caseRecord.extractedFields || [];
   const gate = getValidationGateState(caseRecord);
   const caseCheck = checkCaseDetailsAgainstInvoice(caseRecord);
-  const hasCaseMismatch = caseCheck.hasBlockingMismatch;
-  const discrepancies = caseRecord?.reconciliation?.discrepancies || [];
+  const discrepancies =
+    caseRecord.reconciliation?.discrepancies ?? caseRecord.discrepancies ?? [];
   const openDiscrepancies = discrepancies.filter((d) => d.decision === 'pending');
 
   const hasExtracted =
@@ -562,68 +567,89 @@ export function getStageProgressState(caseRecord) {
         d.extractStatus &&
         d.extractStatus !== 'ready' &&
         d.extractStatus !== 'uploading'
-    ) ||
-    ['extract', 'validate', 'reconcile', 'review'].includes(activeStage);
+    );
 
-  const stagePassedReconcile = ['reconcile', 'review'].includes(activeStage);
-  const hasProgressBeyondValidate =
-    stagePassedReconcile ||
-    Boolean(caseRecord?.draftApproved) ||
-    discrepancies.some((d) => d.decision !== 'pending') ||
-    (caseRecord?.payments || []).length > 0 ||
-    (caseRecord?.followUps || []).length > 0;
+  if (!hasExtracted) return 'upload';
+  if (gate.blocked || caseCheck.hasBlockingMismatch) return 'validate';
+  if (openDiscrepancies.length > 0) return 'reconcile';
+  return 'review';
+}
 
-  const uploadDone =
-    docs.length > 0 &&
-    (fields.length > 0 ||
-      docs.some((d) => d.extractStatus && d.extractStatus !== 'ready') ||
-      stagePassedReconcile);
+export function clampStageToAllowed(targetStage, caseRecord) {
+  const furthest = getFurthestAllowedStage(caseRecord);
+  const maxIdx = STAGE_ORDER.indexOf(furthest);
+  const reqIdx = STAGE_ORDER.indexOf(targetStage);
+  if (reqIdx === -1) return furthest;
+  return reqIdx <= maxIdx ? STAGE_ORDER[reqIdx] : furthest;
+}
 
-  const extractUnlocked = hasExtracted;
+/**
+ * Pure data-driven stage unlocks & checkmarks computed from caseRecord only
+ * (zero reliance on transient UI/session state so reloads and seed cases work).
+ */
+export function getStageProgressState(caseRecord) {
+  const docs = caseRecord?.documents || [];
+  const fields = caseRecord?.extractedFields || [];
+  const furthestAllowed = getFurthestAllowedStage(caseRecord);
+  const furthestIdx = STAGE_ORDER.indexOf(furthestAllowed);
+  const activeStage = clampStageToAllowed(caseRecord?.activeStage || 'upload', caseRecord);
+  const gate = getValidationGateState(caseRecord);
+  const caseCheck = checkCaseDetailsAgainstInvoice(caseRecord);
+  const hasCaseMismatch = caseCheck.hasBlockingMismatch;
+  const discrepancies =
+    caseRecord?.reconciliation?.discrepancies ?? caseRecord?.discrepancies ?? [];
+  const openDiscrepancies = discrepancies.filter((d) => d.decision === 'pending');
+
+  const hasExtracted =
+    fields.length > 0 ||
+    docs.some(
+      (d) =>
+        d.extractStatus &&
+        d.extractStatus !== 'ready' &&
+        d.extractStatus !== 'uploading'
+    );
+
+  const uploadDone = hasExtracted && docs.length > 0;
   const extractDone =
-    hasExtracted &&
-    !hasCaseMismatch &&
-    (gate.awaitingConfirmCount === 0 || stagePassedReconcile);
-
-  const validateUnlocked = hasExtracted;
+    hasExtracted && !hasCaseMismatch && gate.awaitingConfirmCount === 0;
   const validateDone = hasExtracted && !gate.blocked && !hasCaseMismatch;
-
-  const reconcileUnlocked =
-    (hasExtracted && !gate.blocked && !hasCaseMismatch) ||
-    (!hasCaseMismatch && hasProgressBeyondValidate);
   const reconcileDone =
-    reconcileUnlocked &&
+    validateDone &&
     openDiscrepancies.length === 0 &&
-    !gate.blocked &&
-    (activeStage === 'review' ||
-      discrepancies.some((d) => d.decision !== 'pending') ||
-      Boolean(caseRecord?.draftApproved || caseRecord?.reminderAmountChoice));
-
-  const reviewUnlocked =
-    (reconcileUnlocked && openDiscrepancies.length === 0 && !gate.blocked) ||
-    activeStage === 'review' ||
-    Boolean(caseRecord?.draftApproved) ||
-    (caseRecord?.followUps || []).length > 0;
-
+    (discrepancies.length === 0 || discrepancies.some((d) => d.decision !== 'pending'));
   const reviewDone =
-    Boolean(caseRecord?.draftApproved) ||
-    caseRecord?.status === 'Paid' ||
-    caseRecord?.status === 'Closed';
+    validateDone &&
+    openDiscrepancies.length === 0 &&
+    (Boolean(caseRecord?.draftApproved) ||
+      caseRecord?.status === 'Paid' ||
+      caseRecord?.status === 'Closed');
 
-  const statusById = {
-    upload: { unlocked: true, completed: uploadDone },
-    extract: { unlocked: extractUnlocked, completed: extractDone },
-    validate: { unlocked: validateUnlocked, completed: validateDone },
-    reconcile: { unlocked: reconcileUnlocked, completed: reconcileDone },
-    review: { unlocked: reviewUnlocked, completed: reviewDone },
+  const completedById = {
+    upload: uploadDone,
+    extract: extractDone,
+    validate: validateDone,
+    reconcile: reconcileDone,
+    review: reviewDone,
   };
 
-  return WORKSPACE_STAGES.map((stage) => ({
+  return WORKSPACE_STAGES.map((stage, idx) => ({
     ...stage,
-    unlocked: Boolean(statusById[stage.id]?.unlocked),
-    completed: Boolean(statusById[stage.id]?.completed),
+    unlocked: idx <= furthestIdx,
+    completed: Boolean(completedById[stage.id]),
     active: activeStage === stage.id,
   }));
+}
+
+/**
+ * Returns the first stage that is not yet complete using data-driven progress,
+ * clamped to the furthest allowed stage, or 'review' when all stages are complete.
+ */
+export function resolveDefaultLandingStage(caseRecord) {
+  if (!caseRecord) return 'upload';
+  const stages = getStageProgressState(caseRecord);
+  const firstIncomplete = stages.find((s) => !s.completed);
+  const target = firstIncomplete ? firstIncomplete.id : 'review';
+  return clampStageToAllowed(target, caseRecord);
 }
 
 /**

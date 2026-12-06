@@ -19,7 +19,7 @@ export function PendingActionsPanel({ cases }) {
             Top priority next step per active case (up to 4)
           </p>
         </div>
-        <span className="status-chip status-chip--review">{actions.length} open</span>
+        <span className="status-chip status-chip--review">{actions.length} to do</span>
       </div>
 
       {actions.length === 0 ? (
