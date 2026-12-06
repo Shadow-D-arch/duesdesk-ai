@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Footer } from './components/Footer.jsx';
 import { AppHeader } from './components/common/AppHeader.jsx';
+import { IntroSequence } from './components/intro/IntroSequence.jsx';
 import { useHealthStatus } from './hooks/useHealthStatus.js';
 import { CaseWorkspacePage } from './pages/CaseWorkspacePage.jsx';
 import { CreateCasePage } from './pages/CreateCasePage.jsx';
@@ -11,9 +12,18 @@ import { GlassCardDeck } from './lab/glass/GlassCardDeck.jsx';
 export default function App() {
   const health = useHealthStatus();
   const [healthDrawerOpen, setHealthDrawerOpen] = useState(false);
+  const location = useLocation();
 
   return (
     <div className="app-shell">
+      {location.pathname === '/' && (
+        <IntroSequence
+          key={`${location.pathname}${location.search}`}
+          pathname={location.pathname}
+          search={location.search}
+        />
+      )}
+
       <a href="#main-content" className="skip-link">
         Skip to main content
       </a>
