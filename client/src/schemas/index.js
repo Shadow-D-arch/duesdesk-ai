@@ -10,4 +10,5 @@ export const {
   TimelineEventSchema,
   CreateCaseInputSchema,
   CaseRecordSchema,
+  StoredCaseRecordSchema,
 } = createSchemas(z);

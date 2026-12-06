@@ -1,10 +1,9 @@
-import { ArrowLeft } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { CreateCaseForm } from '../components/create-case/CreateCaseForm.jsx';
 import { useCaseStore } from '../context/CaseStoreContext.jsx';
 
 export function CreateCasePage() {
-  const { createCase } = useCaseStore();
+  const { cases, createCase } = useCaseStore();
   const navigate = useNavigate();
 
   async function handleCreate(validatedInput) {
@@ -16,12 +15,6 @@ export function CreateCasePage() {
     <main className="page-container" id="main-content">
       <div className="home-hero">
         <div>
-          <div style={{ marginBottom: 8 }}>
-            <Link to="/" className="btn btn--compact">
-              <ArrowLeft size={14} aria-hidden="true" />
-              <span>Back to Cases</span>
-            </Link>
-          </div>
           <h1 className="home-hero__title">Create Recovery Case</h1>
           <p className="home-hero__sub">
             Start a new recovery case and upload your documents. Saved in this browser only.
@@ -29,7 +22,12 @@ export function CreateCasePage() {
         </div>
       </div>
 
-      <CreateCaseForm onSubmit={handleCreate} onCancel={() => navigate('/')} />
+      <CreateCaseForm
+        existingCases={cases}
+        onSubmit={handleCreate}
+        onOpenExisting={(existingId) => navigate(`/cases/${existingId}`)}
+        onCancel={() => navigate('/')}
+      />
     </main>
   );
 }

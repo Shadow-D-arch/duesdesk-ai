@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { formatINR } from '@shared/constants/money.js';
+import { MAX_FREE_TEXT_LENGTH, validateFreeText } from '@shared/schemas/inputValidation.js';
 import { isDocumentVerified } from '../../utils/extractionStatus.js';
 import { GlassDocCard } from '../glass/GlassDocCard.jsx';
 import { DeskPathwaysSvg } from './DeskPathwaysSvg.jsx';
@@ -200,14 +201,18 @@ export function DeskGrid({
 
   function handleDecisionClick(decision) {
     if (!challanDisc || !onSaveDecision) return;
-    const trimmed = noteDraft.trim();
-    if (decision === 'ignore' && !trimmed) {
-      setNoteError('Note is required before ignoring a discrepancy.');
+    const check = validateFreeText(noteDraft, {
+      required: decision === 'ignore',
+      maxLength: MAX_FREE_TEXT_LENGTH,
+      label: 'Reviewer note',
+    });
+    if (!check.valid) {
+      setNoteError(check.error);
       noteInputRef.current?.focus();
       return;
     }
     setNoteError('');
-    onSaveDecision(challanDisc.id, decision, trimmed);
+    onSaveDecision(challanDisc.id, decision, check.value);
   }
 
   function handleStepFocus(idx, delta) {
@@ -292,8 +297,9 @@ export function DeskGrid({
             <input
               ref={noteInputRef}
               type="text"
+              maxLength={MAX_FREE_TEXT_LENGTH}
               className="field-input desk-discrepancy-callout__note"
-              placeholder="Reviewer note (required for Ignore)..."
+              placeholder="Reviewer note (required for Ignore, max 500 chars)..."
               aria-label="Discrepancy reviewer note"
               value={noteDraft}
               onChange={(e) => {

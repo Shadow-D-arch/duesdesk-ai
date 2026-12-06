@@ -116,7 +116,7 @@
 }
 
 .workspace-split--list {
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .workspace-split__left {
@@ -350,6 +350,9 @@
   font-family: var(--dd-font-mono);
   font-size: 11.5px;
   color: var(--dd-ink-secondary);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .extract-not-present-row td {
@@ -505,6 +508,7 @@
     padding: 0;
     display: grid;
     gap: 3px;
+    min-width: 0;
   }
 
   .data-table td::before {

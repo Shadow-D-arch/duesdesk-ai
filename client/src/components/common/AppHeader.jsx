@@ -1,11 +1,12 @@
-import { AlertTriangle, FolderKanban, Plus } from 'lucide-react';
-import { NavLink } from 'react-router-dom';
+import { AlertTriangle, ArrowLeft } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { BrandMark } from '../Icons.jsx';
 import { BackendHealthDrawer } from './BackendHealthDrawer.jsx';
 
 export function AppHeader({
   health,
   devMode = false,
+  isHome = true,
   healthDrawerOpen,
   onToggleHealthDrawer,
 }) {
@@ -21,39 +22,32 @@ export function AppHeader({
   return (
     <header className="app-header">
       <div className="app-header__inner">
-        <NavLink to="/" className="brand-link">
-          <span className="brand-mark">
-            <BrandMark />
-          </span>
-          <span>
-            <span className="brand-title">DuesDesk AI</span>
-            <span className="brand-sub">
-              From scattered documents to structured payment recovery
-            </span>
-          </span>
-        </NavLink>
+        <div className="header-left-group">
+          {!isHome && (
+            <Link
+              to="/"
+              className="header-back-btn"
+              data-header-back-btn
+              aria-label="Back to cases"
+              title="Back to cases"
+            >
+              <ArrowLeft size={16} aria-hidden="true" />
+              <span className="header-back-btn__text">Back to cases</span>
+            </Link>
+          )}
 
-        <nav className="primary-nav" aria-label="Primary navigation">
-          <NavLink
-            to="/"
-            end
-            className={({ isActive }) =>
-              `nav-link${isActive ? ' nav-link--active' : ''}`
-            }
-          >
-            <FolderKanban size={15} aria-hidden="true" />
-            <span>Home / Cases</span>
-          </NavLink>
-          <NavLink
-            to="/cases/new"
-            className={({ isActive }) =>
-              `nav-link${isActive ? ' nav-link--active' : ''}`
-            }
-          >
-            <Plus size={15} aria-hidden="true" />
-            <span>New Case</span>
-          </NavLink>
-        </nav>
+          <Link to="/" className="brand-link">
+            <span className="brand-mark">
+              <BrandMark />
+            </span>
+            <span>
+              <span className="brand-title">DuesDesk AI</span>
+              <span className="brand-sub">
+                From scattered documents to structured payment recovery
+              </span>
+            </span>
+          </Link>
+        </div>
 
         {showHealthPill && (
           <div className="header-tools">

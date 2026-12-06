@@ -10,6 +10,7 @@ import {
   FileDown,
   RefreshCw,
 } from 'lucide-react';
+import { isSafeOfficialGuidanceUrl } from '@shared/schemas/inputValidation.js';
 import { getValidationGateState } from '../../utils/extractionStatus.js';
 import { formatTimestampLocal, todayLocalISO } from '../../utils/localDate.js';
 import {
@@ -299,15 +300,19 @@ export function ReviewStage({
                           wordBreak: 'break-all',
                         }}
                       >
-                        <a
-                          href={item.sourceUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          style={{ color: 'var(--dd-teal)', display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                        >
-                          <span>{item.sourceUrl}</span>
-                          <ExternalLink size={11} aria-hidden="true" />
-                        </a>
+                        {isSafeOfficialGuidanceUrl(item.sourceUrl) ? (
+                          <a
+                            href={item.sourceUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ color: 'var(--dd-teal)', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                          >
+                            <span>{item.sourceUrl}</span>
+                            <ExternalLink size={11} aria-hidden="true" />
+                          </a>
+                        ) : (
+                          <span>Official link blocked by security policy</span>
+                        )}
                         <span>· Retrieved: {item.retrievedAtDisplay}</span>
                         <span>· {item.disclaimer}</span>
                       </div>

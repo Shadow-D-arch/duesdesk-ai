@@ -1,8 +1,18 @@
 import { useState } from 'react';
-import { parseRupeesToPaise, formatINR } from '@shared/constants/money.js';
+import { AlertTriangle } from 'lucide-react';
+import { formatINR } from '@shared/constants/money.js';
+import {
+  findDuplicateCase,
+  validateRupeeAmountInput,
+} from '@shared/schemas/inputValidation.js';
 import { CreateCaseInputSchema } from '../../schemas/index.js';
 
-export function CreateCaseForm({ onSubmit, onCancel }) {
+export function CreateCaseForm({
+  existingCases = [],
+  onSubmit,
+  onOpenExisting,
+  onCancel,
+}) {
   const [form, setForm] = useState({
     buyerName: '',
     supplierName: '',
@@ -10,26 +20,57 @@ export function CreateCaseForm({ onSubmit, onCancel }) {
     invoiceAmountRupees: '',
   });
   const [errors, setErrors] = useState({});
+  const [duplicateMatch, setDuplicateMatch] = useState(null);
 
-  const parsedPaise = parseRupeesToPaise(form.invoiceAmountRupees);
+  const liveAmount = validateRupeeAmountInput(form.invoiceAmountRupees, {
+    label: 'Claimed amount',
+  });
+  const parsedPaise = liveAmount.valid ? liveAmount.paise : null;
 
   function handleChange(field) {
     return (e) => {
       setForm((prev) => ({ ...prev, [field]: e.target.value }));
       setErrors((prev) => ({ ...prev, [field]: undefined }));
+      setDuplicateMatch(null);
     };
   }
 
-  async function handleSubmit(e) {
-    e.preventDefault();
-    const amountPaise = parseRupeesToPaise(form.invoiceAmountRupees);
+  async function submitValidated(bypassDuplicate = false) {
+    const amountCheck = validateRupeeAmountInput(form.invoiceAmountRupees, {
+      label: 'Claimed amount',
+    });
+
+    if (!amountCheck.valid) {
+      // Still parse remaining fields so all errors surface together cleanly
+      const partial = CreateCaseInputSchema.safeParse({
+        buyerName: form.buyerName,
+        buyerEmail: null,
+        supplierName: form.supplierName,
+        invoiceRef: form.invoiceRef,
+        invoiceAmountPaise: 100,
+        invoiceDate: null,
+        dueDate: null,
+        reminderIntervalDays: 7,
+      });
+      const nextErrors = { invoiceAmountRupees: amountCheck.error };
+      if (!partial.success) {
+        for (const issue of partial.error.issues) {
+          const key = issue.path[0];
+          if (key && key !== 'invoiceAmountPaise' && !nextErrors[key]) {
+            nextErrors[key] = issue.message;
+          }
+        }
+      }
+      setErrors(nextErrors);
+      return;
+    }
 
     const parsed = CreateCaseInputSchema.safeParse({
       buyerName: form.buyerName,
       buyerEmail: null,
       supplierName: form.supplierName,
       invoiceRef: form.invoiceRef,
-      invoiceAmountPaise: amountPaise ?? -1,
+      invoiceAmountPaise: amountCheck.paise,
       invoiceDate: null,
       dueDate: null,
       reminderIntervalDays: 7,
@@ -40,9 +81,8 @@ export function CreateCaseForm({ onSubmit, onCancel }) {
       for (const issue of parsed.error.issues) {
         const key = issue.path[0];
         if (key === 'invoiceAmountPaise') {
-          nextErrors.invoiceAmountRupees =
-            'Enter a valid positive INR amount (converted deterministically to paise).';
-        } else if (key) {
+          nextErrors.invoiceAmountRupees = issue.message;
+        } else if (key && !nextErrors[key]) {
           nextErrors[key] = issue.message;
         }
       }
@@ -50,7 +90,21 @@ export function CreateCaseForm({ onSubmit, onCancel }) {
       return;
     }
 
+    if (!bypassDuplicate) {
+      const dup = findDuplicateCase(existingCases, parsed.data);
+      if (dup) {
+        setDuplicateMatch({ existingCase: dup, validatedPayload: parsed.data });
+        return;
+      }
+    }
+
+    setDuplicateMatch(null);
     await onSubmit(parsed.data);
+  }
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    await submitValidated(false);
   }
 
   return (
@@ -59,7 +113,7 @@ export function CreateCaseForm({ onSubmit, onCancel }) {
         <div>
           <h2 className="panel__title">New Recovery Case</h2>
           <p className="panel__sub">
-            Enter only your four core details. Invoice dates are populated automatically once extracted and verified; reminder cadence defaults to 7 days.
+            Enter your four core details. Invoice dates populate only from extracted &amp; verified invoice fields; reminder cadence defaults to 7 days.
           </p>
         </div>
       </div>
@@ -72,12 +126,17 @@ export function CreateCaseForm({ onSubmit, onCancel }) {
           <input
             id="buyerName"
             type="text"
+            maxLength={120}
             className="field-input"
             placeholder="e.g., Kaveri Precision Castings Pvt. Ltd."
             value={form.buyerName}
             onChange={handleChange('buyerName')}
           />
-          {errors.buyerName && <span className="field-error">{errors.buyerName}</span>}
+          {errors.buyerName && (
+            <span className="field-error" role="alert" data-error-buyer>
+              {errors.buyerName}
+            </span>
+          )}
         </div>
 
         <div className="field-group">
@@ -87,12 +146,17 @@ export function CreateCaseForm({ onSubmit, onCancel }) {
           <input
             id="supplierName"
             type="text"
+            maxLength={120}
             className="field-input"
             placeholder="Your MSME business name"
             value={form.supplierName}
             onChange={handleChange('supplierName')}
           />
-          {errors.supplierName && <span className="field-error">{errors.supplierName}</span>}
+          {errors.supplierName && (
+            <span className="field-error" role="alert" data-error-supplier>
+              {errors.supplierName}
+            </span>
+          )}
         </div>
 
         <div className="field-group">
@@ -102,12 +166,17 @@ export function CreateCaseForm({ onSubmit, onCancel }) {
           <input
             id="invoiceRef"
             type="text"
+            maxLength={30}
             className="field-input mono"
             placeholder="INV-2026-0901"
             value={form.invoiceRef}
             onChange={handleChange('invoiceRef')}
           />
-          {errors.invoiceRef && <span className="field-error">{errors.invoiceRef}</span>}
+          {errors.invoiceRef && (
+            <span className="field-error" role="alert" data-error-invoice-ref>
+              {errors.invoiceRef}
+            </span>
+          )}
         </div>
 
         <div className="field-group">
@@ -118,6 +187,7 @@ export function CreateCaseForm({ onSubmit, onCancel }) {
             id="invoiceAmountRupees"
             type="text"
             inputMode="decimal"
+            maxLength={28}
             className="field-input mono"
             placeholder="200000 or 2,00,000.00"
             value={form.invoiceAmountRupees}
@@ -126,13 +196,54 @@ export function CreateCaseForm({ onSubmit, onCancel }) {
           <span className="field-hint mono">
             {parsedPaise !== null
               ? `Stored as ${parsedPaise} integer paise (${formatINR(parsedPaise)})`
-              : 'Parsed deterministically to integer paise'}
+              : 'Parsed deterministically to integer paise (max ₹100 crore)'}
           </span>
           {errors.invoiceAmountRupees && (
-            <span className="field-error">{errors.invoiceAmountRupees}</span>
+            <span className="field-error" role="alert" data-error-amount>
+              {errors.invoiceAmountRupees}
+            </span>
           )}
         </div>
       </div>
+
+      {duplicateMatch && (
+        <div
+          className="panel panel--amber"
+          role="alert"
+          data-duplicate-case-warning
+          style={{ padding: 12, gap: 10 }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <AlertTriangle size={15} color="#FFB020" aria-hidden="true" />
+            <span style={{ fontSize: 13 }}>
+              A case with the same buyer, supplier, and invoice reference already exists (
+              <strong>{duplicateMatch.existingCase.title}</strong>).
+            </span>
+          </div>
+          <div className="btn-group">
+            <button
+              type="button"
+              className="btn btn--amber btn--compact"
+              data-open-existing-case
+              onClick={() => onOpenExisting?.(duplicateMatch.existingCase.id)}
+            >
+              Open existing case
+            </button>
+            <button
+              type="button"
+              className="btn btn--primary btn--compact"
+              data-create-anyway
+              onClick={async () => {
+                const payload = duplicateMatch.validatedPayload;
+                setDuplicateMatch(null);
+                await onSubmit(payload);
+              }}
+            >
+              Create anyway
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="btn-group">
         <button type="submit" className="btn btn--primary" data-submit-create-case>

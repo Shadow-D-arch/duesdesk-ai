@@ -1,9 +1,16 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import rateLimit from 'express-rate-limit';
 import multer from 'multer';
+import {
+  hasPdfHeaderBytes,
+  MAX_PDF_FILE_BYTES,
+  MAX_PDF_FILES_COUNT,
+  sanitizeDisplayFileName,
+} from '../../../shared/schemas/inputValidation.js';
 import { env } from '../config/env.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { extractDocumentBatch } from '../services/documentExtractor.js';
@@ -12,8 +19,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DEMO_DOCS_ROOT = path.resolve(__dirname, '../../../demo-documents');
 
-const MAX_FILE_BYTES = 5 * 1024 * 1024;
-const MAX_FILES = 6;
+const MAX_FILE_BYTES = MAX_PDF_FILE_BYTES;
+const MAX_FILES = MAX_PDF_FILES_COUNT;
 
 // Hard-coded allow-list of demo document files (zero path joining of user input)
 const DEMO_DOCUMENT_ALLOWLIST = {
@@ -63,12 +70,13 @@ export function createDocumentRouter({
       files: MAX_FILES,
     },
     fileFilter: (_req, file, cb) => {
+      const safeName = sanitizeDisplayFileName(file.originalname);
       const isPdfMime = file.mimetype === 'application/pdf';
       const isPdfExt = String(file.originalname || '')
         .toLowerCase()
         .endsWith('.pdf');
       if (!isPdfMime || !isPdfExt) {
-        const err = new Error(`Rejected "${file.originalname}": only PDF files are allowed.`);
+        const err = new Error(`Rejected "${safeName}": only PDF files are allowed.`);
         err.statusCode = 400;
         return cb(err);
       }
@@ -113,23 +121,62 @@ export function createDocumentRouter({
         });
       }
 
+      const seenNameSizes = new Set();
+      const seenHashes = new Set();
+      const sanitizedFiles = [];
+
       for (const file of files) {
+        const safeName = sanitizeDisplayFileName(file.originalname);
+        if (!file.buffer || file.buffer.length === 0 || file.size === 0) {
+          return res.status(400).json({
+            status: 'error',
+            message: `Rejected "${safeName}": uploaded PDF file is empty (0 bytes).`,
+          });
+        }
         if (!hasPdfMagicBytes(file.buffer)) {
           return res.status(400).json({
             status: 'error',
-            message: `Rejected "${file.originalname}": invalid PDF header (%PDF magic bytes missing).`,
+            message: `Rejected "${safeName}": invalid PDF header (%PDF magic bytes missing).`,
           });
         }
+        const nameSizeKey = `${safeName.toLowerCase()}::${file.buffer.length}`;
+        const sha256Hex = crypto
+          .createHash('sha256')
+          .update(file.buffer)
+          .digest('hex');
+        if (seenNameSizes.has(nameSizeKey) || seenHashes.has(sha256Hex)) {
+          return res.status(400).json({
+            status: 'error',
+            message: `Rejected "${safeName}": duplicate PDF file detected in upload batch.`,
+          });
+        }
+        seenNameSizes.add(nameSizeKey);
+        seenHashes.add(sha256Hex);
+        sanitizedFiles.push({
+          ...file,
+          originalname: safeName,
+        });
       }
 
       const documents = await extractDocumentBatch({
-        files,
+        files: sanitizedFiles,
         envConfig,
         fetchImpl,
         extractTextFn,
         logger,
         concurrency: 2,
       });
+
+      const tooManyPagesDoc = documents.find(
+        (d) => d.status === 'error' && d.errorCode === 'PDF_TOO_MANY_PAGES'
+      );
+      if (tooManyPagesDoc) {
+        return res.status(400).json({
+          status: 'error',
+          message: tooManyPagesDoc.error,
+          documents,
+        });
+      }
 
       const allUnconfigured =
         documents.length > 0 &&

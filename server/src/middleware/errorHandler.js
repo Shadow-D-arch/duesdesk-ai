@@ -3,29 +3,36 @@ import { env } from '../config/env.js';
 /**
  * Handles requests to undefined routes with a consistent JSON 404 response.
  */
-export function notFoundHandler(req, res) {
+export function notFoundHandler(_req, res) {
   res.status(404).json({
     status: 'error',
-    message: `Route not found: ${req.method} ${req.originalUrl}`,
+    message: 'Requested endpoint not found.',
   });
 }
 
 /**
  * Global Express error-handling middleware.
- * Avoids leaking internal stack traces when running in production.
+ * Never returns internal stack traces, filesystem paths, or environment values to callers.
  */
 export function errorHandler(err, _req, res, _next) {
-  const statusCode = err.statusCode || err.status || 500;
-  const isProduction = env.nodeEnv === 'production';
+  const rawCode = err?.statusCode || err?.status || 500;
+  const statusCode =
+    Number.isInteger(rawCode) && rawCode >= 400 && rawCode <= 599 ? rawCode : 500;
 
-  if (!isProduction) {
-    console.error('[DuesDesk Server Error]', err);
+  console.error('[DuesDesk Server Error]', {
+    statusCode,
+    code: err?.code || 'ERR_INTERNAL',
+  });
+
+  if (statusCode >= 500) {
+    return res.status(statusCode).json({
+      status: 'error',
+      message: 'Internal server error',
+    });
   }
 
-  res.status(statusCode).json({
+  return res.status(statusCode).json({
     status: 'error',
-    message: isProduction && statusCode === 500
-      ? 'Internal server error'
-      : err.message || 'Internal server error',
+    message: err?.message || 'Request rejected',
   });
 }

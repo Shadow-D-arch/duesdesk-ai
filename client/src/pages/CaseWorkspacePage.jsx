@@ -31,6 +31,7 @@ import {
   reconcileDraftOnFinancialChange,
 } from '../utils/recoveryReport.js';
 import {
+  checkCaseDetailsAgainstInvoice,
   getStageProgressState,
   getStickyActionBarState,
   syncDatesFromVerifiedInvoiceFields,
@@ -40,7 +41,6 @@ export function CaseWorkspacePage() {
   const { caseId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
-  const navigate = useNavigate();
   const { cases, loading, migrationWarning, updateCase, exportCaseJson } = useCaseStore();
   const { prefersReduced, isMobile, shouldDefaultToList } = useReducedMotionAndViewport();
 
@@ -55,9 +55,11 @@ export function CaseWorkspacePage() {
   const rightPaneRef = useRef(null);
   const stageHeadingRef = useRef(null);
   const firstNeedsReviewRef = useRef(null);
+  const caseDetailsCheckRef = useRef(null);
   const decisionSectionRef = useRef(null);
 
   const [inMemoryFiles, setInMemoryFiles] = useState({});
+  const [inMemoryFileHashes, setInMemoryFileHashes] = useState({});
   const [extracting, setExtracting] = useState(false);
   const [extractError, setExtractError] = useState('');
   const [fetchingGuidanceCaseId, setFetchingGuidanceCaseId] = useState(null);
@@ -222,11 +224,13 @@ export function CaseWorkspacePage() {
   function handleAddFiles(acceptedFiles, { replaceExisting = false } = {}) {
     const newDocs = [];
     const memoryAdditions = {};
+    const hashAdditions = {};
 
     acceptedFiles.forEach((item, idx) => {
       const id = `doc-mem-${Date.now()}-${idx}`;
       const typeMeta = DOCUMENT_TYPES.find((t) => t.id === item.type);
       memoryAdditions[id] = item.file;
+      if (item.sha256Hex) hashAdditions[id] = item.sha256Hex;
       newDocs.push({
         id,
         type: item.type,
@@ -256,6 +260,9 @@ export function CaseWorkspacePage() {
     setExtractError('');
     setInMemoryFiles((prev) =>
       replaceExisting ? memoryAdditions : { ...prev, ...memoryAdditions }
+    );
+    setInMemoryFileHashes((prev) =>
+      replaceExisting ? hashAdditions : { ...prev, ...hashAdditions }
     );
     updateCase(caseRecord.id, (prev) => ({
       ...prev,
@@ -317,6 +324,11 @@ export function CaseWorkspacePage() {
       delete copy[docId];
       return copy;
     });
+    setInMemoryFileHashes((prev) => {
+      const copy = { ...prev };
+      delete copy[docId];
+      return copy;
+    });
     updateCase(caseRecord.id, (prev) => ({
       ...prev,
       documents: prev.documents.filter((d) => d.id !== docId),
@@ -327,6 +339,7 @@ export function CaseWorkspacePage() {
   function handleUseSyntheticDocs() {
     setExtractError('');
     setInMemoryFiles({});
+    setInMemoryFileHashes({});
     const sample = createSyntheticCaseB();
     updateCase(caseRecord.id, (prev) => ({
       ...prev,
@@ -448,11 +461,15 @@ export function CaseWorkspacePage() {
           return {
             ...doc,
             type: finalType,
+            inMemoryOnly: false,
             code: ext.documentCode || doc.code,
             title: ext.title || doc.title,
             issuer: ext.issuer || doc.issuer,
             issuedDate: ext.issuedDate ?? doc.issuedDate,
             extractedAmountPaise: amtPaise,
+            extractedBuyerName: ext.buyerName ?? null,
+            extractedSupplierName: ext.issuer ?? null,
+            extractedInvoiceRef: ext.documentCode ?? null,
             verified: ext.status === 'extracted',
             extractStatus: ext.status,
             extractionMode: ext.extractionMode,
@@ -468,8 +485,16 @@ export function CaseWorkspacePage() {
         const combinedFields = [...keptFields, ...newFields];
         const nextPayments =
           extractedPayments.length > 0 ? extractedPayments : prev.payments;
+        const baselineEnteredDetails = prev.enteredDetails || {
+          buyerName: prev.buyerName,
+          supplierName: prev.supplierName,
+          invoiceRef: prev.invoiceRef,
+          invoiceAmountPaise: prev.invoiceTotalPaise,
+        };
         const candidateWithDates = syncDatesFromVerifiedInvoiceFields({
           ...prev,
+          enteredDetails: baselineEnteredDetails,
+          caseDetailsDecisions: {},
           poTotalPaise: nextPoPaise,
           invoiceTotalPaise: nextInvPaise,
           deliveryTotalPaise: nextDelivPaise,
@@ -606,7 +631,12 @@ export function CaseWorkspacePage() {
 
   function handleBulkConfirmAndContinue() {
     let advancedToReconcile = false;
+    let blockedByMismatch = false;
     updateCase(caseRecord.id, (prev) => {
+      if (checkCaseDetailsAgainstInvoice(prev).hasBlockingMismatch) {
+        blockedByMismatch = true;
+        return prev;
+      }
       let confirmedNow = 0;
       const nextFields = (prev.extractedFields || []).map((f) => {
         if (
@@ -651,11 +681,123 @@ export function CaseWorkspacePage() {
       return updated;
     });
 
+    if (blockedByMismatch) {
+      const targetEl = caseDetailsCheckRef.current;
+      if (targetEl) {
+        targetEl.scrollIntoView?.({
+          behavior: prefersReduced ? 'auto' : 'smooth',
+          block: 'start',
+        });
+        targetEl.focus({ preventScroll: true });
+      }
+      return;
+    }
+
     if (advancedToReconcile) {
       setReconcileRunNonce((n) => n + 1);
     } else {
       focusFirstNeedsReview();
     }
+  }
+
+  function handleResolveCaseDetails(key, action, rawDocValue, note = '') {
+    const ts = nowLocalTimestamp();
+    updateCase(caseRecord.id, (prev) => {
+      const prevEntered = prev.enteredDetails || {
+        buyerName: prev.buyerName,
+        supplierName: prev.supplierName,
+        invoiceRef: prev.invoiceRef,
+        invoiceAmountPaise: prev.invoiceTotalPaise,
+      };
+      const nextDecisions = { ...(prev.caseDetailsDecisions || {}) };
+
+      if (action === 'confirmed_similar') {
+        nextDecisions[key] = { status: 'confirmed_similar' };
+        return {
+          ...prev,
+          caseDetailsDecisions: nextDecisions,
+          timeline: [
+            {
+              id: `tl-${Date.now()}`,
+              timestamp: ts,
+              type: 'confirm',
+              description: `Confirmed "${key}" similarity notice matches invoice.`,
+            },
+            ...(prev.timeline || []),
+          ],
+        };
+      }
+
+      if (action === 'use_doc') {
+        nextDecisions[key] = { status: 'use_doc' };
+        const nextEntered = {
+          buyerName: key === 'buyerName' && rawDocValue ? rawDocValue : prevEntered.buyerName,
+          supplierName:
+            key === 'supplierName' && rawDocValue ? rawDocValue : prevEntered.supplierName,
+          invoiceRef:
+            key === 'invoiceRef' && rawDocValue
+              ? String(rawDocValue).trim().toUpperCase()
+              : prevEntered.invoiceRef,
+          invoiceAmountPaise:
+            key === 'invoiceAmountPaise' && typeof rawDocValue === 'number'
+              ? rawDocValue
+              : prevEntered.invoiceAmountPaise,
+        };
+        const nextBuyer = nextEntered.buyerName;
+        const nextSupplier = nextEntered.supplierName;
+        const nextRef = nextEntered.invoiceRef;
+        const nextAmt =
+          key === 'invoiceAmountPaise' && typeof rawDocValue === 'number'
+            ? rawDocValue
+            : prev.invoiceTotalPaise;
+
+        return {
+          ...prev,
+          buyerName: nextBuyer,
+          supplierName: nextSupplier,
+          invoiceRef: nextRef,
+          invoiceTotalPaise: nextAmt,
+          title: `${nextBuyer} · ${nextRef}`,
+          enteredDetails: nextEntered,
+          caseDetailsDecisions: nextDecisions,
+          timeline: [
+            {
+              id: `tl-${Date.now()}`,
+              timestamp: ts,
+              type: 'edit',
+              description: `Updated "${key}" to match extracted invoice document value.`,
+            },
+            ...(prev.timeline || []),
+          ],
+        };
+      }
+
+      if (action === 'keep_entry') {
+        nextDecisions[key] = { status: 'keep_entry', note };
+        const nextEntered = { ...prevEntered };
+        const nextTotalPaise =
+          key === 'invoiceAmountPaise' && typeof prevEntered.invoiceAmountPaise === 'number'
+            ? prevEntered.invoiceAmountPaise
+            : prev.invoiceTotalPaise;
+        return {
+          ...prev,
+          enteredDetails: nextEntered,
+          invoiceTotalPaise: nextTotalPaise,
+          caseDetailsDecisions: nextDecisions,
+          timeline: [
+            {
+              id: `tl-${Date.now()}`,
+              timestamp: ts,
+              type: 'decision',
+              description: `Kept user-entered "${key}" over invoice mismatch (${note}).`,
+            },
+            ...(prev.timeline || []),
+          ],
+        };
+      }
+
+      return prev;
+    });
   }
 
   function handleMarkFieldMissing(fieldId) {
@@ -694,6 +836,17 @@ export function CaseWorkspacePage() {
       case 'go_to_upload':
         handleSelectStage('upload');
         break;
+      case 'focus_case_details_check': {
+        const targetEl = caseDetailsCheckRef.current;
+        if (targetEl) {
+          targetEl.scrollIntoView?.({
+            behavior: prefersReduced ? 'auto' : 'smooth',
+            block: 'start',
+          });
+          targetEl.focus({ preventScroll: true });
+        }
+        break;
+      }
       case 'confirm_verified_and_continue':
         handleBulkConfirmAndContinue();
         break;
@@ -1003,6 +1156,7 @@ export function CaseWorkspacePage() {
             <UploadStage
               caseRecord={caseRecord}
               inMemoryFiles={inMemoryFiles}
+              inMemoryFileHashes={inMemoryFileHashes}
               extracting={extracting}
               extractError={extractError}
               extractionRunNonce={extractionRunNonce}
@@ -1024,9 +1178,11 @@ export function CaseWorkspacePage() {
               selectedDocId={inspectedDocId}
               stageHeadingRef={stageHeadingRef}
               firstNeedsReviewRef={firstNeedsReviewRef}
+              caseDetailsCheckRef={caseDetailsCheckRef}
               onUpdateField={handleUpdateField}
               onToggleConfirmField={handleToggleConfirmField}
               onMarkFieldMissing={handleMarkFieldMissing}
+              onResolveCaseDetails={handleResolveCaseDetails}
             />
           )}
 

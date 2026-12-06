@@ -4,6 +4,13 @@ import {
   DOCUMENT_TYPES,
   UPLOAD_RULES,
 } from '../constants/caseStatuses.js';
+import {
+  arePartyNamesSame,
+  MAX_RUPEES_AMOUNT_PAISE,
+  validateInvoiceRef,
+  validateOptionalEmail,
+  validatePartyName,
+} from './inputValidation.js';
 
 /**
  * Dependency-injected Zod schema factory so shared domain validation
@@ -16,6 +23,12 @@ export function createSchemas(z) {
     document: z.string().min(1),
     page: z.number().int().positive(),
     sourceText: z.string().min(1),
+  });
+
+  const LenientEvidenceRefSchema = z.object({
+    document: z.string().min(1),
+    page: z.number().int().positive().nullable().optional(),
+    sourceText: z.string().nullable().optional(),
   });
 
   const DocumentSchema = z.object({
@@ -40,6 +53,32 @@ export function createSchemas(z) {
     evidenceRef: EvidenceRefSchema,
   });
 
+  const StoredDocumentSchema = z.object({
+    id: z.string().min(1),
+    type: z.enum(docTypeIds),
+    userOverrodeType: z.boolean().optional(),
+    code: z.string().min(1),
+    title: z.string().min(1),
+    issuer: z.string().nullable().optional(),
+    issuedDate: z.string().nullable().optional(),
+    fileName: z.string().min(1),
+    mimeType: z.string().optional(),
+    sizeBytes: z.number().nonnegative().optional(),
+    extractedAmountPaise: z.number().int().nonnegative().nullable().optional(),
+    extractedBuyerName: z.string().nullable().optional(),
+    extractedSupplierName: z.string().nullable().optional(),
+    extractedInvoiceRef: z.string().nullable().optional(),
+    verified: z.boolean().optional(),
+    extractStatus: z.string().nullable().optional(),
+    extractionMode: z.string().nullable().optional(),
+    extractionLabel: z.string().nullable().optional(),
+    extractError: z.string().nullable().optional(),
+    inMemoryOnly: z.boolean().optional(),
+    summary: z.string().nullable().optional(),
+    paymentReference: z.string().nullable().optional(),
+    evidenceRef: LenientEvidenceRefSchema.nullable().optional(),
+  });
+
   const ExtractedFieldSchema = z.object({
     id: z.string().min(1),
     docId: z.string().min(1),
@@ -52,6 +91,22 @@ export function createSchemas(z) {
     evidenceRef: EvidenceRefSchema,
   });
 
+  const StoredExtractedFieldSchema = z.object({
+    id: z.string().min(1),
+    docId: z.string().min(1),
+    key: z.string().optional(),
+    label: z.string().min(1),
+    value: z.string().nullable().optional(),
+    status: z.string().optional(),
+    confidence: z.enum(['high', 'medium', 'low']).optional(),
+    needsReview: z.boolean().optional(),
+    reviewReason: z.string().nullable().optional(),
+    confirmed: z.boolean().optional(),
+    explicitlyMissing: z.boolean().optional(),
+    evidenceStatus: z.string().optional(),
+    evidenceRef: LenientEvidenceRefSchema.nullable().optional(),
+  });
+
   const PaymentRecordSchema = z.object({
     id: z.string().min(1),
     reference: z.string().min(1, 'Payment reference is required'),
@@ -60,10 +115,21 @@ export function createSchemas(z) {
     amountPaise: z.number().int().positive('Payment amount must be greater than zero'),
   });
 
+  const StoredPaymentRecordSchema = z.object({
+    id: z.string().min(1),
+    reference: z.string().min(1),
+    date: z.string().min(1),
+    channel: z.string().min(1),
+    amountPaise: z.number().int().positive(),
+    note: z.string().optional(),
+    origin: z.string().optional(),
+    sourceDoc: z.string().optional(),
+  });
+
   const HumanDecisionSchema = z.object({
     discrepancyId: z.string().min(1),
     decision: z.enum(DISCREPANCY_DECISIONS),
-    note: z.string().max(400).optional(),
+    note: z.string().max(500).optional(),
   });
 
   const TimelineEventSchema = z.object({
@@ -73,31 +139,134 @@ export function createSchemas(z) {
     description: z.string().min(1),
   });
 
-  const CreateCaseInputSchema = z.object({
-    buyerName: z.string().trim().min(2, 'Buyer company name is required'),
-    buyerEmail: z
-      .string()
-      .trim()
-      .email('Valid buyer contact email is required')
-      .optional()
-      .or(z.literal(''))
-      .nullable(),
-    supplierName: z.string().trim().min(2, 'Supplier company name is required'),
-    invoiceRef: z.string().trim().min(2, 'Invoice reference is required'),
-    invoiceAmountPaise: z
-      .number()
-      .int()
-      .positive('Invoice amount must be positive integer paise'),
-    invoiceDate: z.string().trim().optional().nullable(),
-    dueDate: z.string().trim().optional().nullable(),
-    reminderIntervalDays: z
-      .number()
-      .int()
-      .min(1, 'Reminder interval must be at least 1 day')
-      .max(90, 'Reminder interval cannot exceed 90 days')
-      .optional()
-      .default(7),
+  const FollowUpEntrySchema = z.object({
+    id: z.string().min(1),
+    date: z.string().min(1),
+    channel: z.string().min(1),
+    outcome: z.string().optional(),
+    note: z.string().optional(),
+    nextFollowUpDate: z.string().nullable().optional(),
   });
+
+  const GuidanceItemSchema = z.object({
+    topicId: z.string().optional(),
+    status: z.string().optional(),
+    sourceTitle: z.string().optional(),
+    sourceUrl: z.string().optional(),
+    retrievedAt: z.string().nullable().optional(),
+    excerpt: z.string().nullable().optional(),
+    message: z.string().nullable().optional(),
+    reason: z.string().nullable().optional(),
+  });
+
+  const GuidanceSlotSchema = z
+    .object({
+      status: z.string().optional(),
+      sourceTitle: z.string().optional(),
+      sourceUrl: z.string().optional(),
+      retrievedAt: z.string().nullable().optional(),
+      excerpt: z.string().nullable().optional(),
+      disclaimer: z.string().optional(),
+      items: z.array(GuidanceItemSchema).optional(),
+    })
+    .nullable()
+    .optional();
+
+  const EnteredDetailsSchema = z
+    .object({
+      buyerName: z.string().optional(),
+      supplierName: z.string().optional(),
+      invoiceRef: z.string().optional(),
+      invoiceAmountPaise: z.number().int().positive().optional(),
+    })
+    .nullable()
+    .optional();
+
+  const CaseDetailsDecisionEntrySchema = z.object({
+    status: z.enum(['use_doc', 'keep_entry', 'confirmed_similar']),
+    note: z.string().optional(),
+  });
+
+  const CreateCaseInputSchema = z
+    .object({
+      buyerName: z.string(),
+      buyerEmail: z.string().optional().nullable(),
+      supplierName: z.string(),
+      invoiceRef: z.string(),
+      invoiceAmountPaise: z
+        .number()
+        .int()
+        .positive('Claimed amount must be greater than zero')
+        .max(
+          MAX_RUPEES_AMOUNT_PAISE,
+          'Claimed amount cannot exceed ₹100 crore (₹1,00,00,00,000).'
+        ),
+      invoiceDate: z.string().trim().optional().nullable(),
+      dueDate: z.string().trim().optional().nullable(),
+      reminderIntervalDays: z
+        .number()
+        .int()
+        .min(1, 'Reminder interval must be at least 1 day')
+        .max(90, 'Reminder interval cannot exceed 90 days')
+        .optional()
+        .default(7),
+    })
+    .superRefine((val, ctx) => {
+      const buyerCheck = validatePartyName(val.buyerName, 'Buyer company');
+      if (!buyerCheck.valid) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['buyerName'],
+          message: buyerCheck.error,
+        });
+      }
+
+      const supplierCheck = validatePartyName(val.supplierName, 'Supplier company');
+      if (!supplierCheck.valid) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['supplierName'],
+          message: supplierCheck.error,
+        });
+      }
+
+      if (
+        buyerCheck.valid &&
+        supplierCheck.valid &&
+        arePartyNamesSame(buyerCheck.value, supplierCheck.value)
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['supplierName'],
+          message: 'Buyer and supplier must be different companies.',
+        });
+      }
+
+      const refCheck = validateInvoiceRef(val.invoiceRef);
+      if (!refCheck.valid) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['invoiceRef'],
+          message: refCheck.error,
+        });
+      }
+
+      const emailCheck = validateOptionalEmail(val.buyerEmail);
+      if (!emailCheck.valid) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['buyerEmail'],
+          message: emailCheck.error,
+        });
+      }
+    })
+    .transform((val) => ({
+      ...val,
+      buyerName: validatePartyName(val.buyerName, 'Buyer company').value,
+      supplierName: validatePartyName(val.supplierName, 'Supplier company').value,
+      invoiceRef: validateInvoiceRef(val.invoiceRef).value,
+      buyerEmail: validateOptionalEmail(val.buyerEmail).value,
+    }));
 
   const CaseRecordSchema = z.object({
     id: z.string().min(1),
@@ -132,6 +301,53 @@ export function createSchemas(z) {
     timeline: z.array(TimelineEventSchema),
   });
 
+  // Structural schema for browser localStorage loading:
+  // validates types/structure & strips unknown/dangerous keys without rejecting legacy text formats.
+  const StoredCaseRecordSchema = z.object({
+    id: z.string().min(1),
+    title: z.string().min(1),
+    syntheticTag: z.string().nullable().optional(),
+    buyerName: z.string().min(1),
+    buyerEmail: z.string().nullable().optional(),
+    supplierName: z.string().min(1),
+    invoiceRef: z.string().min(1),
+    invoiceDate: z.string().nullable().optional(),
+    dueDate: z.string().nullable().optional(),
+    paymentTerms: z.string().nullable().optional(),
+    reminderIntervalDays: z.number().int().min(1).max(365).optional(),
+    nextFollowUpDate: z.string().nullable().optional(),
+    status: z.enum(CASE_STATUSES),
+    activeStage: z.enum(['upload', 'extract', 'validate', 'reconcile', 'review']),
+    poTotalPaise: z.number().int().nonnegative().nullable().optional(),
+    invoiceTotalPaise: z.number().int().nonnegative().nullable().optional(),
+    deliveryTotalPaise: z.number().int().nonnegative().nullable().optional(),
+    documents: z.array(StoredDocumentSchema),
+    extractedFields: z.array(StoredExtractedFieldSchema),
+    payments: z.array(StoredPaymentRecordSchema),
+    discrepancies: z.array(
+      z.object({
+        id: z.string().min(1),
+        decision: z.enum(DISCREPANCY_DECISIONS),
+        note: z.string().optional(),
+      })
+    ),
+    followUps: z.array(FollowUpEntrySchema).optional(),
+    guidance: GuidanceSlotSchema,
+    supplierRegistrationStatus: z.string().optional(),
+    reminderAmountChoice: z.string().nullable().optional(),
+    reminderDraft: z.string(),
+    reminderDraftEdited: z.boolean().optional(),
+    reminderDraftStale: z.boolean().optional(),
+    draftApproved: z.boolean().optional(),
+    draftApprovedAt: z.string().nullable().optional(),
+    statusNote: z.string().optional(),
+    enteredDetails: EnteredDetailsSchema,
+    caseDetailsDecisions: z.record(z.string(), CaseDetailsDecisionEntrySchema).optional(),
+    createdAt: z.string().optional(),
+    updatedAt: z.string().optional(),
+    timeline: z.array(TimelineEventSchema),
+  });
+
   return {
     EvidenceRefSchema,
     DocumentSchema,
@@ -141,5 +357,6 @@ export function createSchemas(z) {
     TimelineEventSchema,
     CreateCaseInputSchema,
     CaseRecordSchema,
+    StoredCaseRecordSchema,
   };
 }

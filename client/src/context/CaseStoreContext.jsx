@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { checkCaseEvidence } from '@shared/engines/evidenceChecker.js';
 import { reconcileCaseDocuments } from '@shared/engines/reconciliationEngine.js';
 import { api } from '../services/api.js';
-import { nowLocalTimestamp } from '../utils/localDate.js';
+import { nowLocalTimestamp, todayLocalISO } from '../utils/localDate.js';
 import { normalizeCaseRecordForV2 } from '../utils/caseTracking.js';
 
 const CaseStoreContext = createContext(null);
@@ -50,6 +50,7 @@ export function CaseStoreProvider({ children }) {
   const createCase = useCallback(async (input) => {
     const newId = `case-${Date.now().toString(36)}`;
     const nowIso = nowLocalTimestamp();
+    const createdDate = todayLocalISO();
     const record = normalizeCaseRecordForV2({
       id: newId,
       syntheticTag: null,
@@ -60,6 +61,14 @@ export function CaseStoreProvider({ children }) {
       invoiceRef: input.invoiceRef,
       invoiceDate: input.invoiceDate || null,
       dueDate: input.dueDate || null,
+      createdAt: createdDate,
+      enteredDetails: {
+        buyerName: input.buyerName,
+        supplierName: input.supplierName,
+        invoiceRef: input.invoiceRef,
+        invoiceAmountPaise: input.invoiceAmountPaise,
+      },
+      caseDetailsDecisions: {},
       paymentTerms: input.dueDate ? 'Due date explicitly provided by supplier' : null,
       reminderIntervalDays: Number.isFinite(Number(input.reminderIntervalDays))
         ? Number(input.reminderIntervalDays)

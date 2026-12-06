@@ -1,4 +1,5 @@
 import { AlertTriangle } from 'lucide-react';
+import { isSafeOfficialGuidanceUrl } from '@shared/schemas/inputValidation.js';
 import { getValidationGateState } from '../../utils/extractionStatus.js';
 import { buildRecoveryReportModel } from '../../utils/recoveryReport.js';
 
@@ -154,14 +155,18 @@ export function RecoveryReportView({ caseRecord }) {
                             </p>
                           )}
                           <div className="field-hint mono" style={{ wordBreak: 'break-all' }}>
-                            <a
-                              href={item.sourceUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              style={{ color: 'var(--dd-teal)' }}
-                            >
-                              {item.sourceUrl}
-                            </a>{' '}
+                            {isSafeOfficialGuidanceUrl(item.sourceUrl) ? (
+                              <a
+                                href={item.sourceUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                style={{ color: 'var(--dd-teal)' }}
+                              >
+                                {item.sourceUrl}
+                              </a>
+                            ) : (
+                              <span>Official link blocked by security policy</span>
+                            )}{' '}
                             · Retrieved: {item.retrievedAtDisplay} · {item.disclaimer}
                           </div>
                         </div>

@@ -1,5 +1,4 @@
-import { ArrowLeft, Download, LayoutList, Monitor } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Download, LayoutList, Monitor } from 'lucide-react';
 import { StatusBadge } from '../common/StatusBadge.jsx';
 
 export function WorkspaceHeader({
@@ -13,10 +12,6 @@ export function WorkspaceHeader({
     <header className="workspace-header">
       <div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <Link to="/" className="btn btn--compact">
-            <ArrowLeft size={14} aria-hidden="true" />
-            <span>Cases</span>
-          </Link>
           <h1 className="workspace-header__title">{caseRecord.title}</h1>
           <StatusBadge status={caseRecord.status} />
         </div>

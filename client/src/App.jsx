@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Footer } from './components/Footer.jsx';
 import { AppHeader } from './components/common/AppHeader.jsx';
+import { CursorGlow } from './components/effects/CursorGlow.jsx';
 import { IntroSequence } from './components/intro/IntroSequence.jsx';
 import { useHealthStatus } from './hooks/useHealthStatus.js';
 import { CaseWorkspacePage } from './pages/CaseWorkspacePage.jsx';
@@ -18,6 +19,8 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      <CursorGlow search={location.search} />
+
       {location.pathname === '/' && (
         <IntroSequence
           key={`${location.pathname}${location.search}`}
@@ -33,6 +36,7 @@ export default function App() {
       <AppHeader
         health={health}
         devMode={devMode}
+        isHome={location.pathname === '/'}
         healthDrawerOpen={healthDrawerOpen}
         onToggleHealthDrawer={() => setHealthDrawerOpen((prev) => !prev)}
       />

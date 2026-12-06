@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { MAX_FREE_TEXT_LENGTH, validateFreeText } from '@shared/schemas/inputValidation.js';
 import { formatINR } from '@shared/constants/money.js';
 import { getValidationGateState } from '../../utils/extractionStatus.js';
 import { BalanceSummaryCards } from '../common/BalanceSummaryCards.jsx';
@@ -13,13 +14,24 @@ export function ReconcileStage({
 }) {
   const { reconciliation, evidence } = caseRecord;
   const [notes, setNotes] = useState({});
+  const [noteErrors, setNoteErrors] = useState({});
 
   const gate = getValidationGateState(caseRecord);
   const reconciliationBlocked = gate.blocked;
 
   function handleDecision(disc, decision) {
-    const note = notes[disc.id] !== undefined ? notes[disc.id] : disc.note || '';
-    onSaveDecision(disc.id, decision, note);
+    const rawNote = notes[disc.id] !== undefined ? notes[disc.id] : disc.note || '';
+    const check = validateFreeText(rawNote, {
+      required: decision === 'ignore',
+      maxLength: MAX_FREE_TEXT_LENGTH,
+      label: 'Reviewer note',
+    });
+    if (!check.valid) {
+      setNoteErrors((prev) => ({ ...prev, [disc.id]: check.error }));
+      return;
+    }
+    setNoteErrors((prev) => ({ ...prev, [disc.id]: undefined }));
+    onSaveDecision(disc.id, decision, check.value);
   }
 
   return (
@@ -149,13 +161,20 @@ export function ReconcileStage({
                     <input
                       id={`note-${disc.id}`}
                       type="text"
+                      maxLength={MAX_FREE_TEXT_LENGTH}
                       className="field-input"
-                      placeholder="Add explanation for Confirm / Dispute / Ignore..."
+                      placeholder="Add explanation for Confirm / Dispute / Ignore (max 500 chars)..."
                       value={currentNote}
-                      onChange={(e) =>
-                        setNotes((prev) => ({ ...prev, [disc.id]: e.target.value }))
-                      }
+                      onChange={(e) => {
+                        setNotes((prev) => ({ ...prev, [disc.id]: e.target.value }));
+                        setNoteErrors((prev) => ({ ...prev, [disc.id]: undefined }));
+                      }}
                     />
+                    {noteErrors[disc.id] && (
+                      <span className="field-error" role="alert">
+                        {noteErrors[disc.id]}
+                      </span>
+                    )}
                   </div>
 
                   <div className="btn-group">

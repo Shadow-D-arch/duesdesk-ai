@@ -3,6 +3,7 @@ import { ArrowRight, Download, MoreHorizontal, Trash2 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { formatINR } from '@shared/constants/money.js';
 import { StatusBadge } from '../common/StatusBadge.jsx';
+import { findCaseFormatWarnings } from '../../utils/workspaceActions.js';
 
 export function CaseListTable({
   cases,
@@ -137,6 +138,14 @@ export function CaseListTable({
                       Due: {item.dueDate || 'not established'}
                     </span>
                     {item.syntheticTag && <span>{item.syntheticTag}</span>}
+                    {findCaseFormatWarnings(item).length > 0 && (
+                      <span
+                        className="status-chip status-chip--review"
+                        data-case-legacy-warning={item.id}
+                      >
+                        Some details do not meet current format rules
+                      </span>
+                    )}
                   </div>
                 </div>
 

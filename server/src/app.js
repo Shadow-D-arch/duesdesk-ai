@@ -26,12 +26,20 @@ export function createApp({
 
   app.use(
     cors({
-      origin: envConfig.clientOrigin,
+      origin(origin, callback) {
+        if (!origin || origin === envConfig.clientOrigin) {
+          return callback(null, true);
+        }
+        const err = new Error('Origin not allowed by CORS policy.');
+        err.statusCode = 403;
+        return callback(err);
+      },
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     })
   );
 
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '256kb' }));
+  app.use(express.urlencoded({ extended: false, limit: '256kb' }));
 
   app.use('/api', healthRoutes);
   app.use(

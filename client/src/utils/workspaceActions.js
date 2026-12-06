@@ -1,6 +1,15 @@
 import { WORKSPACE_STAGES } from '@shared/constants/caseStatuses.js';
 import { formatINR } from '@shared/constants/money.js';
 import {
+  arePartyNamesSame,
+  normalizePartyName,
+  validateCalendarDate,
+  validateInvoiceRef,
+  validateOptionalEmail,
+  validatePartyName,
+  validateRupeeAmountInput,
+} from '@shared/schemas/inputValidation.js';
+import {
   getValidationGateState,
   isEmptyFieldValue,
   isFieldNeedingReview,
@@ -221,6 +230,318 @@ export function deriveConcisePendingActions(
 }
 
 /**
+ * Compares user-entered case details against extracted invoice metadata.
+ * Amendment 1: runs ONLY on non-synthetic cases with an uploaded/extracted invoice doc,
+ * never blocks equal-normalized or "probably the same" names, and compares Claimed Amount
+ * strictly against INVOICE TOTAL from the invoice document.
+ */
+export function checkCaseDetailsAgainstInvoice(caseRecord) {
+  if (!caseRecord || caseRecord.syntheticTag) {
+    return {
+      applicable: false,
+      comparedAmountLabel: 'Invoice Total (GST Tax Invoice)',
+      rows: [],
+      hasBlockingMismatch: false,
+      hasSimilarNotice: false,
+    };
+  }
+
+  const docs = caseRecord.documents || [];
+  const invoiceDoc = docs.find(
+    (d) =>
+      d.type === 'invoice' &&
+      !d.inMemoryOnly &&
+      (d.extractStatus === 'extracted' || d.extractStatus === 'needs_review')
+  );
+
+  if (!invoiceDoc) {
+    return {
+      applicable: false,
+      comparedAmountLabel: 'Invoice Total (GST Tax Invoice)',
+      rows: [],
+      hasBlockingMismatch: false,
+      hasSimilarNotice: false,
+    };
+  }
+
+  const entered = caseRecord.enteredDetails || {};
+  const decisions = caseRecord.caseDetailsDecisions || {};
+
+  const enteredBuyer = entered.buyerName ?? caseRecord.buyerName ?? '';
+  const enteredSupplier = entered.supplierName ?? caseRecord.supplierName ?? '';
+  const enteredRef = entered.invoiceRef ?? caseRecord.invoiceRef ?? '';
+  const enteredAmountPaise =
+    typeof entered.invoiceAmountPaise === 'number'
+      ? entered.invoiceAmountPaise
+      : caseRecord.invoiceTotalPaise ?? null;
+
+  const docBuyer = invoiceDoc.extractedBuyerName ?? null;
+  const docSupplier = invoiceDoc.extractedSupplierName ?? null;
+  const docRef = invoiceDoc.extractedInvoiceRef || invoiceDoc.code || null;
+  const docAmountPaise =
+    typeof invoiceDoc.extractedAmountPaise === 'number'
+      ? invoiceDoc.extractedAmountPaise
+      : null;
+
+  function compareParty(key, label, userVal, docVal) {
+    const decision = decisions[key];
+    if (!docVal) {
+      return {
+        key,
+        label,
+        status: 'not_extracted',
+        userDisplay: userVal || '—',
+        docDisplay: 'Not extracted on invoice',
+        rawDocValue: null,
+        blocking: false,
+      };
+    }
+
+    const normUser = normalizePartyName(userVal);
+    const normDoc = normalizePartyName(docVal);
+
+    if (normUser && normDoc && normUser === normDoc) {
+      return {
+        key,
+        label,
+        status: 'match',
+        userDisplay: userVal,
+        docDisplay: docVal,
+        rawDocValue: docVal,
+        blocking: false,
+      };
+    }
+
+    const contained =
+      normUser &&
+      normDoc &&
+      ((normUser.length >= 4 && normDoc.includes(normUser)) ||
+        (normDoc.length >= 4 && normUser.includes(normDoc)));
+
+    if (contained) {
+      if (decision?.status === 'confirmed_similar' || decision?.status === 'use_doc') {
+        return {
+          key,
+          label,
+          status: 'match',
+          userDisplay: userVal,
+          docDisplay: docVal,
+          rawDocValue: docVal,
+          blocking: false,
+        };
+      }
+      return {
+        key,
+        label,
+        status: 'probably_same',
+        userDisplay: userVal,
+        docDisplay: docVal,
+        rawDocValue: docVal,
+        blocking: false,
+      };
+    }
+
+    if (decision?.status === 'keep_entry' && decision?.note) {
+      return {
+        key,
+        label,
+        status: 'kept_entry',
+        userDisplay: userVal,
+        docDisplay: docVal,
+        rawDocValue: docVal,
+        note: decision.note,
+        blocking: false,
+      };
+    }
+
+    return {
+      key,
+      label,
+      status: 'mismatch',
+      userDisplay: userVal || '—',
+      docDisplay: docVal,
+      rawDocValue: docVal,
+      blocking: true,
+    };
+  }
+
+  function compareInvoiceRef() {
+    const key = 'invoiceRef';
+    const label = 'Invoice reference';
+    const decision = decisions[key];
+    if (!docRef) {
+      return {
+        key,
+        label,
+        status: 'not_extracted',
+        userDisplay: enteredRef || '—',
+        docDisplay: 'Not extracted on invoice',
+        rawDocValue: null,
+        blocking: false,
+      };
+    }
+    const normUser = String(enteredRef || '').trim().toUpperCase();
+    const normDoc = String(docRef || '').trim().toUpperCase();
+    if (normUser && normDoc && normUser === normDoc) {
+      return {
+        key,
+        label,
+        status: 'match',
+        userDisplay: normUser,
+        docDisplay: normDoc,
+        rawDocValue: normDoc,
+        blocking: false,
+      };
+    }
+    if (decision?.status === 'keep_entry' && decision?.note) {
+      return {
+        key,
+        label,
+        status: 'kept_entry',
+        userDisplay: enteredRef,
+        docDisplay: normDoc,
+        rawDocValue: normDoc,
+        note: decision.note,
+        blocking: false,
+      };
+    }
+    return {
+      key,
+      label,
+      status: 'mismatch',
+      userDisplay: enteredRef || '—',
+      docDisplay: normDoc,
+      rawDocValue: normDoc,
+      blocking: true,
+    };
+  }
+
+  function compareAmount() {
+    const key = 'invoiceAmountPaise';
+    const label = 'Claimed amount vs Invoice Total';
+    const decision = decisions[key];
+    if (docAmountPaise === null) {
+      return {
+        key,
+        label,
+        status: 'not_extracted',
+        userDisplay: enteredAmountPaise !== null ? formatINR(enteredAmountPaise) : '—',
+        docDisplay: 'Invoice Total not extracted',
+        rawDocValue: null,
+        blocking: false,
+      };
+    }
+    if (enteredAmountPaise === docAmountPaise) {
+      return {
+        key,
+        label,
+        status: 'match',
+        userDisplay: formatINR(enteredAmountPaise),
+        docDisplay: formatINR(docAmountPaise),
+        rawDocValue: docAmountPaise,
+        blocking: false,
+      };
+    }
+    if (decision?.status === 'keep_entry' && decision?.note) {
+      return {
+        key,
+        label,
+        status: 'kept_entry',
+        userDisplay: formatINR(enteredAmountPaise),
+        docDisplay: formatINR(docAmountPaise),
+        rawDocValue: docAmountPaise,
+        note: decision.note,
+        blocking: false,
+      };
+    }
+    return {
+      key,
+      label,
+      status: 'mismatch',
+      userDisplay: enteredAmountPaise !== null ? formatINR(enteredAmountPaise) : '—',
+      docDisplay: formatINR(docAmountPaise),
+      rawDocValue: docAmountPaise,
+      blocking: true,
+    };
+  }
+
+  const rows = [
+    compareParty('buyerName', 'Buyer company', enteredBuyer, docBuyer),
+    compareParty('supplierName', 'Supplier company', enteredSupplier, docSupplier),
+    compareInvoiceRef(),
+    compareAmount(),
+  ];
+
+  return {
+    applicable: true,
+    comparedAmountLabel: `Invoice Total from ${invoiceDoc.fileName || 'invoice document'}`,
+    rows,
+    hasBlockingMismatch: rows.some((r) => r.blocking),
+    hasSimilarNotice: rows.some((r) => r.status === 'probably_same'),
+  };
+}
+
+/**
+ * Non-blocking legacy format detector (Amendment 2: lenient load, strict input).
+ * Flags old/non-conforming fields without hiding or rejecting the stored case.
+ */
+export function findCaseFormatWarnings(caseRecord) {
+  if (!caseRecord) return [];
+  const warnings = [];
+
+  const buyerCheck = validatePartyName(caseRecord.buyerName, 'Buyer company');
+  if (!buyerCheck.valid) warnings.push(`Buyer company: ${buyerCheck.error}`);
+
+  const supplierCheck = validatePartyName(caseRecord.supplierName, 'Supplier company');
+  if (!supplierCheck.valid) warnings.push(`Supplier company: ${supplierCheck.error}`);
+
+  if (
+    buyerCheck.valid &&
+    supplierCheck.valid &&
+    arePartyNamesSame(caseRecord.buyerName, caseRecord.supplierName)
+  ) {
+    warnings.push('Buyer and supplier match after normalization.');
+  }
+
+  const refCheck = validateInvoiceRef(caseRecord.invoiceRef);
+  if (!refCheck.valid) warnings.push(`Invoice reference: ${refCheck.error}`);
+
+  if (caseRecord.buyerEmail) {
+    const emailCheck = validateOptionalEmail(caseRecord.buyerEmail);
+    if (!emailCheck.valid) warnings.push(`Contact email: ${emailCheck.error}`);
+  }
+
+  if (caseRecord.dueDate) {
+    const dueCheck = validateCalendarDate(caseRecord.dueDate, {
+      required: false,
+      label: 'Due date',
+    });
+    if (!dueCheck.valid) warnings.push(dueCheck.error);
+  }
+
+  if (caseRecord.invoiceDate) {
+    const invCheck = validateCalendarDate(caseRecord.invoiceDate, {
+      required: false,
+      label: 'Invoice date',
+    });
+    if (!invCheck.valid) warnings.push(invCheck.error);
+  }
+
+  if (
+    typeof caseRecord.invoiceTotalPaise === 'number' &&
+    caseRecord.invoiceTotalPaise > 0
+  ) {
+    const amtCheck = validateRupeeAmountInput(
+      String(caseRecord.invoiceTotalPaise / 100),
+      { label: 'Claimed amount' }
+    );
+    if (!amtCheck.valid) warnings.push(amtCheck.error);
+  }
+
+  return warnings;
+}
+
+/**
  * Pure data-driven stage unlocks & checkmarks computed from caseRecord only
  * (zero reliance on transient UI/session state so reloads and seed cases work).
  */
@@ -229,6 +550,8 @@ export function getStageProgressState(caseRecord) {
   const fields = caseRecord?.extractedFields || [];
   const activeStage = caseRecord?.activeStage || 'upload';
   const gate = getValidationGateState(caseRecord);
+  const caseCheck = checkCaseDetailsAgainstInvoice(caseRecord);
+  const hasCaseMismatch = caseCheck.hasBlockingMismatch;
   const discrepancies = caseRecord?.reconciliation?.discrepancies || [];
   const openDiscrepancies = discrepancies.filter((d) => d.decision === 'pending');
 
@@ -259,13 +582,15 @@ export function getStageProgressState(caseRecord) {
   const extractUnlocked = hasExtracted;
   const extractDone =
     hasExtracted &&
+    !hasCaseMismatch &&
     (gate.awaitingConfirmCount === 0 || stagePassedReconcile);
 
   const validateUnlocked = hasExtracted;
-  const validateDone = hasExtracted && !gate.blocked;
+  const validateDone = hasExtracted && !gate.blocked && !hasCaseMismatch;
 
   const reconcileUnlocked =
-    (hasExtracted && !gate.blocked) || hasProgressBeyondValidate;
+    (hasExtracted && !gate.blocked && !hasCaseMismatch) ||
+    (!hasCaseMismatch && hasProgressBeyondValidate);
   const reconcileDone =
     reconcileUnlocked &&
     openDiscrepancies.length === 0 &&
@@ -322,6 +647,7 @@ export function getStickyActionBarState(
   const docs = caseRecord.documents || [];
   const fields = caseRecord.extractedFields || [];
   const gate = getValidationGateState(caseRecord);
+  const caseCheck = checkCaseDetailsAgainstInvoice(caseRecord);
 
   if (stageId === 'upload') {
     const hasExtractedDocs =
@@ -361,6 +687,17 @@ export function getStickyActionBarState(
 
     const n = gate.awaitingConfirmCount;
     const k = gate.needsReviewCount;
+
+    if (caseCheck.hasBlockingMismatch) {
+      return {
+        stageId,
+        primaryLabel: 'Confirm & continue (resolve mismatch)',
+        action: 'focus_case_details_check',
+        disabled: false,
+        helperText:
+          'Blocked until you resolve the amber Case details mismatch at the top of this step.',
+      };
+    }
 
     if (n > 0) {
       return {

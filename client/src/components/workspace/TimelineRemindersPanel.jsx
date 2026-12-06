@@ -1,12 +1,22 @@
 import { useEffect, useState } from 'react';
 import { formatINR } from '@shared/constants/money.js';
 import {
+  addDaysISO,
+  MAX_DATE_ISO,
+  MAX_FOLLOWUP_DAYS_AHEAD,
+  MAX_FREE_TEXT_LENGTH,
+  MIN_DATE_ISO,
+  validateCalendarDate,
+  validateFreeText,
+} from '@shared/schemas/inputValidation.js';
+import {
   collectPaymentReferenceMatches,
   defaultNextFollowUpDate,
   deriveSuggestedStatus,
   FOLLOW_UP_CHANNELS,
   getLegalNextStatuses,
   inferPaymentOrigin,
+  validateFollowUpInput,
   validatePaymentInput,
 } from '../../utils/caseTracking.js';
 import { formatTimestampLocal, todayLocalISO } from '../../utils/localDate.js';
@@ -18,6 +28,11 @@ export function TimelineRemindersPanel({
   onUpdateFollowUpAndStatus,
 }) {
   const localToday = todayLocalISO();
+  const maxNextFollowUp = addDaysISO(localToday, MAX_FOLLOWUP_DAYS_AHEAD) || MAX_DATE_ISO;
+  const followUpFloorDate =
+    validateCalendarDate(caseRecord?.invoiceDate, { required: false }).value ||
+    validateCalendarDate(caseRecord?.createdAt, { required: false }).value ||
+    MIN_DATE_ISO;
 
   const [payRef, setPayRef] = useState('');
   const [payDate, setPayDate] = useState(localToday);
@@ -26,6 +41,7 @@ export function TimelineRemindersPanel({
   const [payNote, setPayNote] = useState('');
   const [payError, setPayError] = useState('');
   const [confirmDuplicate, setConfirmDuplicate] = useState(false);
+  const [confirmEarlyDate, setConfirmEarlyDate] = useState(false);
 
   const [statusVal, setStatusVal] = useState(caseRecord.status);
   const [statusNote, setStatusNote] = useState('');
@@ -108,13 +124,21 @@ export function TimelineRemindersPanel({
 
     if (result.duplicateWarning && !confirmDuplicate) {
       setPayError(
-        `${result.duplicateWarning} Tick "Confirm duplicate reference" below if this is intentional.`
+        `${result.duplicateWarning} Tick "This is a different payment" below to proceed.`
+      );
+      return;
+    }
+
+    if (result.earlyDateWarning && !confirmEarlyDate) {
+      setPayError(
+        `${result.earlyDateWarning} Tick confirmation below to proceed.`
       );
       return;
     }
 
     setPayError('');
     setConfirmDuplicate(false);
+    setConfirmEarlyDate(false);
     onRecordPayment(result.payment);
     setPayRef('');
     setPayAmount('');
@@ -123,25 +147,25 @@ export function TimelineRemindersPanel({
 
   function handleFollowUpSubmit(e) {
     e.preventDefault();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(fuDate)) {
-      setFuError('Enter a valid follow-up date (YYYY-MM-DD).');
-      return;
-    }
-    if (!fuNote.trim() && !fuOutcome.trim()) {
-      setFuError('Enter an outcome or note for this follow-up entry.');
+    const check = validateFollowUpInput(
+      {
+        date: fuDate,
+        channel: fuChannel,
+        outcome: fuOutcome,
+        note: fuNote,
+        nextFollowUpDate:
+          fuNextDate || defaultNextFollowUpDate(caseRecord, todayLocalISO()),
+      },
+      caseRecord,
+      todayLocalISO()
+    );
+    if (!check.valid) {
+      setFuError(check.error);
       return;
     }
     setFuError('');
-    const scheduledNext =
-      fuNextDate || defaultNextFollowUpDate(caseRecord, todayLocalISO());
-    onRecordFollowUp({
-      date: fuDate,
-      channel: fuChannel,
-      outcome: fuOutcome.trim() || 'Logged',
-      note: fuNote.trim(),
-      nextFollowUpDate: scheduledNext,
-    });
-    setNextFollowUpDate(scheduledNext);
+    onRecordFollowUp(check.followUp);
+    setNextFollowUpDate(check.followUp.nextFollowUpDate);
     setFuOutcome('');
     setFuNote('');
   }
@@ -169,8 +193,25 @@ export function TimelineRemindersPanel({
       setStatusError('Reminder interval must be an integer between 1 and 90 days.');
       return;
     }
-    if (statusVal !== caseRecord.status && !statusNote.trim()) {
-      setStatusError('Add a brief note explaining this manual status change.');
+    if (nextFollowUpDate) {
+      const nextCheck = validateCalendarDate(nextFollowUpDate, {
+        required: true,
+        minDate: MIN_DATE_ISO,
+        maxDate: maxNextFollowUp,
+        label: 'Next follow-up date',
+      });
+      if (!nextCheck.valid) {
+        setStatusError(nextCheck.error);
+        return;
+      }
+    }
+    const noteCheck = validateFreeText(statusNote, {
+      required: statusVal !== caseRecord.status,
+      maxLength: MAX_FREE_TEXT_LENGTH,
+      label: 'Transition note',
+    });
+    if (!noteCheck.valid) {
+      setStatusError(noteCheck.error);
       return;
     }
     setStatusError('');
@@ -178,7 +219,7 @@ export function TimelineRemindersPanel({
       status: statusVal,
       nextFollowUpDate: nextFollowUpDate || null,
       reminderIntervalDays: parsedInterval,
-      note: statusNote.trim(),
+      note: noteCheck.value,
       isSuggested: false,
     });
     setStatusNote('');
@@ -207,6 +248,7 @@ export function TimelineRemindersPanel({
               <input
                 id="pay-ref"
                 type="text"
+                maxLength={40}
                 className="field-input mono"
                 placeholder="UTR-910200"
                 value={payRef}
@@ -225,6 +267,7 @@ export function TimelineRemindersPanel({
               <input
                 id="pay-amount"
                 type="text"
+                maxLength={28}
                 className="field-input mono"
                 placeholder="50000"
                 value={payAmount}
@@ -242,11 +285,13 @@ export function TimelineRemindersPanel({
               <input
                 id="pay-date"
                 type="date"
+                min={MIN_DATE_ISO}
                 max={localToday}
                 className="field-input mono"
                 value={payDate}
                 onChange={(e) => {
                   setPayDate(e.target.value);
+                  setConfirmEarlyDate(false);
                   setPayError('');
                 }}
               />
@@ -278,8 +323,9 @@ export function TimelineRemindersPanel({
             <input
               id="pay-note"
               type="text"
+              maxLength={MAX_FREE_TEXT_LENGTH}
               className="field-input"
-              placeholder="e.g. Second NEFT tranche confirmed by accounts"
+              placeholder="e.g. Second NEFT tranche confirmed by accounts (max 500 chars)"
               value={payNote}
               onChange={(e) => setPayNote(e.target.value)}
             />
@@ -293,10 +339,28 @@ export function TimelineRemindersPanel({
               <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
                 <input
                   type="checkbox"
+                  data-confirm-different-payment
                   checked={confirmDuplicate}
                   onChange={(e) => setConfirmDuplicate(e.target.checked)}
                 />
-                <span>Confirm duplicate reference anyway</span>
+                <span>This is a different payment</span>
+              </label>
+            </div>
+          )}
+
+          {livePaymentCheck.earlyDateWarning && (
+            <div className="panel panel--amber" role="alert" data-early-payment-warning style={{ padding: 10, gap: 6 }}>
+              <span className="field-hint" style={{ color: 'var(--dd-amber-soft)' }}>
+                {livePaymentCheck.earlyDateWarning}
+              </span>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+                <input
+                  type="checkbox"
+                  data-confirm-early-payment
+                  checked={confirmEarlyDate}
+                  onChange={(e) => setConfirmEarlyDate(e.target.checked)}
+                />
+                <span>Confirm payment date before invoice date</span>
               </label>
             </div>
           )}
@@ -436,6 +500,8 @@ export function TimelineRemindersPanel({
               <input
                 id="next-followup-date"
                 type="date"
+                min={MIN_DATE_ISO}
+                max={maxNextFollowUp}
                 className="field-input mono"
                 value={nextFollowUpDate}
                 onChange={(e) => setNextFollowUpDate(e.target.value)}
@@ -469,14 +535,15 @@ export function TimelineRemindersPanel({
             <input
               id="status-change-note"
               type="text"
+              maxLength={MAX_FREE_TEXT_LENGTH}
               className="field-input"
-              placeholder="Reason for manual status change or schedule update..."
+              placeholder="Reason for manual status change or schedule update (max 500 chars)..."
               value={statusNote}
               onChange={(e) => setStatusNote(e.target.value)}
             />
           </div>
 
-          {statusError && <span className="field-error">{statusError}</span>}
+          {statusError && <span className="field-error" role="alert">{statusError}</span>}
 
           <button type="submit" className="btn btn--compact" style={{ justifySelf: 'start' }}>
             Save Status &amp; Schedule
@@ -505,6 +572,8 @@ export function TimelineRemindersPanel({
               <input
                 id="fu-date"
                 type="date"
+                min={followUpFloorDate}
+                max={localToday}
                 className="field-input mono"
                 value={fuDate}
                 onChange={(e) => setFuDate(e.target.value)}
@@ -538,8 +607,9 @@ export function TimelineRemindersPanel({
               <input
                 id="fu-outcome"
                 type="text"
+                maxLength={MAX_FREE_TEXT_LENGTH}
                 className="field-input"
-                placeholder="e.g. Accounts promised balance clearance next week"
+                placeholder="e.g. Accounts promised balance clearance next week (max 500 chars)"
                 value={fuOutcome}
                 onChange={(e) => setFuOutcome(e.target.value)}
               />
@@ -552,6 +622,8 @@ export function TimelineRemindersPanel({
               <input
                 id="fu-next-date"
                 type="date"
+                min={fuDate && fuDate > localToday ? fuDate : localToday}
+                max={maxNextFollowUp}
                 className="field-input mono"
                 value={fuNextDate}
                 onChange={(e) => setFuNextDate(e.target.value)}
@@ -566,14 +638,15 @@ export function TimelineRemindersPanel({
             <input
               id="fu-note"
               type="text"
+              maxLength={MAX_FREE_TEXT_LENGTH}
               className="field-input"
-              placeholder="Contact person or action detail..."
+              placeholder="Contact person or action detail (max 500 chars)..."
               value={fuNote}
               onChange={(e) => setFuNote(e.target.value)}
             />
           </div>
 
-          {fuError && <span className="field-error">{fuError}</span>}
+          {fuError && <span className="field-error" role="alert">{fuError}</span>}
 
           <button
             type="submit"

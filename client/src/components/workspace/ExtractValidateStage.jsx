@@ -1,11 +1,16 @@
 import { useState } from 'react';
-import { AlertTriangle, Check, FileWarning, Pencil, Plus } from 'lucide-react';
+import { AlertTriangle, Check, CheckCircle2, FileWarning, Pencil, Plus } from 'lucide-react';
+import { MAX_FREE_TEXT_LENGTH, validateExtractedFieldByType, validateFreeText } from '@shared/schemas/inputValidation.js';
 import {
   getFieldStatusMeta,
   getValidationGateState,
   isFieldNeedingReview,
   isNotPresentField,
 } from '../../utils/extractionStatus.js';
+import {
+  checkCaseDetailsAgainstInvoice,
+  findCaseFormatWarnings,
+} from '../../utils/workspaceActions.js';
 
 export function ExtractValidateStage({
   stageMode,
@@ -13,17 +18,25 @@ export function ExtractValidateStage({
   selectedDocId,
   stageHeadingRef = null,
   firstNeedsReviewRef = null,
+  caseDetailsCheckRef = null,
   onUpdateField,
   onToggleConfirmField,
   onMarkFieldMissing,
+  onResolveCaseDetails,
 }) {
   const [editingId, setEditingId] = useState(null);
   const [draftVal, setDraftVal] = useState('');
+  const [editError, setEditError] = useState('');
   const [gateWarning, setGateWarning] = useState('');
+  const [keepEntryKey, setKeepEntryKey] = useState(null);
+  const [keepEntryNote, setKeepEntryNote] = useState('');
+  const [keepEntryError, setKeepEntryError] = useState('');
 
   const docs = caseRecord.documents || [];
   const fields = caseRecord.extractedFields || [];
   const gate = getValidationGateState(caseRecord);
+  const caseCheck = checkCaseDetailsAgainstInvoice(caseRecord);
+  const formatWarnings = findCaseFormatWarnings(caseRecord);
 
   const docById = new Map(docs.map((d) => [d.id, d]));
   const docGroups = docs
@@ -64,12 +77,36 @@ export function ExtractValidateStage({
   function handleSaveEdit(fieldId, requireNonEmpty = false) {
     const trimmed = draftVal.trim();
     if (requireNonEmpty && !trimmed) {
+      setEditError('Enter a value before saving.');
       return;
     }
-    onUpdateField(fieldId, trimmed || null);
+    const targetField = fields.find((f) => f.id === fieldId);
+    const check = validateExtractedFieldByType(targetField, trimmed || null);
+    if (!check.valid) {
+      setEditError(check.error);
+      return;
+    }
+    onUpdateField(fieldId, check.value);
     setEditingId(null);
     setDraftVal('');
+    setEditError('');
     setGateWarning('');
+  }
+
+  function handleConfirmKeepEntry(row) {
+    const noteCheck = validateFreeText(keepEntryNote, {
+      required: true,
+      maxLength: MAX_FREE_TEXT_LENGTH,
+      label: 'Reason note',
+    });
+    if (!noteCheck.valid) {
+      setKeepEntryError(noteCheck.error);
+      return;
+    }
+    setKeepEntryError('');
+    setKeepEntryKey(null);
+    setKeepEntryNote('');
+    onResolveCaseDetails?.(row.key, 'keep_entry', row.rawDocValue, noteCheck.value);
   }
 
   return (
@@ -105,6 +142,193 @@ export function ExtractValidateStage({
           </p>
         </div>
       </div>
+
+      {formatWarnings.length > 0 && (
+        <div
+          className="panel panel--amber"
+          role="status"
+          data-legacy-format-notice
+          style={{ padding: 11, gap: 4 }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <AlertTriangle size={15} color="#FFB020" aria-hidden="true" />
+            <strong style={{ fontSize: 13 }}>Some details do not meet current format rules</strong>
+          </div>
+          <span className="field-hint">
+            This case remains accessible cleanly. You can review or edit flagged fields below: {formatWarnings.join(' · ')}
+          </span>
+        </div>
+      )}
+
+      {caseCheck.applicable && (
+        <div
+          ref={caseDetailsCheckRef}
+          tabIndex={-1}
+          className={`panel ${caseCheck.hasBlockingMismatch ? 'panel--amber' : ''}`}
+          data-case-details-check
+          aria-label="Case details check"
+          style={{ padding: 13, gap: 10 }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <div>
+              <strong style={{ fontSize: 13.5 }}>Case details check</strong>
+              <div className="field-hint">
+                Compares your entered Buyer, Supplier, Invoice Ref &amp; Claimed Amount against{' '}
+                <strong>{caseCheck.comparedAmountLabel}</strong>.
+              </div>
+            </div>
+            <span
+              data-case-check-badge
+              className={`status-chip ${
+                caseCheck.hasBlockingMismatch
+                  ? 'status-chip--review'
+                  : caseCheck.hasSimilarNotice
+                    ? 'status-chip--awaiting'
+                    : 'status-chip--paid'
+              }`}
+            >
+              {caseCheck.hasBlockingMismatch
+                ? 'Mismatch blocks confirm'
+                : caseCheck.hasSimilarNotice
+                  ? 'Review similarity note'
+                  : 'Matches invoice'}
+            </span>
+          </div>
+
+          <div style={{ display: 'grid', gap: 8 }}>
+            {caseCheck.rows.map((row) => (
+              <div
+                key={row.key}
+                data-case-check-row={row.key}
+                data-case-check-status={row.status}
+                className={`recon-check-card${row.status === 'mismatch' || row.status === 'probably_same' ? ' recon-check-card--warn' : ''}`}
+                style={{ padding: '9px 11px', gap: 6 }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <strong style={{ fontSize: 12.5 }}>{row.label}</strong>
+                  {row.status === 'match' && (
+                    <span className="status-chip status-chip--paid">
+                      <CheckCircle2 size={12} aria-hidden="true" />
+                      <span>Match: {row.userDisplay}</span>
+                    </span>
+                  )}
+                  {row.status === 'probably_same' && (
+                    <div className="btn-group">
+                      <span className="status-chip status-chip--awaiting">
+                        Probably the same
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn--compact"
+                        data-case-check-looks-right={row.key}
+                        onClick={() =>
+                          onResolveCaseDetails?.(row.key, 'confirmed_similar', row.rawDocValue)
+                        }
+                      >
+                        Looks right
+                      </button>
+                    </div>
+                  )}
+                  {row.status === 'kept_entry' && (
+                    <span className="status-chip status-chip--uploaded">
+                      Kept your entry ({row.note})
+                    </span>
+                  )}
+                  {row.status === 'not_extracted' && (
+                    <span className="status-chip status-chip--draft">
+                      Not extracted on invoice
+                    </span>
+                  )}
+                  {row.status === 'mismatch' && (
+                    <span className="status-chip status-chip--review">Mismatch</span>
+                  )}
+                </div>
+
+                {(row.status === 'mismatch' || row.status === 'probably_same') && (
+                  <div className="field-hint" style={{ color: 'var(--dd-ink-secondary)' }}>
+                    You entered <strong>{row.userDisplay}</strong>, the invoice says{' '}
+                    <strong>{row.docDisplay}</strong>.
+                  </div>
+                )}
+
+                {row.status === 'mismatch' && (
+                  <div style={{ display: 'grid', gap: 8 }}>
+                    <div className="btn-group">
+                      <button
+                        type="button"
+                        className="btn btn--primary btn--compact"
+                        data-case-check-use-doc={row.key}
+                        onClick={() => {
+                          setKeepEntryKey(null);
+                          setKeepEntryError('');
+                          onResolveCaseDetails?.(row.key, 'use_doc', row.rawDocValue);
+                        }}
+                      >
+                        Use the document value
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--compact"
+                        data-case-check-keep-entry={row.key}
+                        onClick={() => {
+                          setKeepEntryKey(row.key);
+                          setKeepEntryNote('');
+                          setKeepEntryError('');
+                        }}
+                      >
+                        Keep my entry
+                      </button>
+                    </div>
+
+                    {keepEntryKey === row.key && (
+                      <div style={{ display: 'grid', gap: 6 }}>
+                        <input
+                          type="text"
+                          maxLength={MAX_FREE_TEXT_LENGTH}
+                          className="field-input"
+                          data-case-check-keep-note={row.key}
+                          placeholder="Short reason for keeping your entry (required, max 500 chars)..."
+                          aria-label={`Reason for keeping your entry for ${row.label}`}
+                          value={keepEntryNote}
+                          onChange={(e) => {
+                            setKeepEntryNote(e.target.value);
+                            setKeepEntryError('');
+                          }}
+                        />
+                        {keepEntryError && (
+                          <span className="field-error" role="alert">
+                            {keepEntryError}
+                          </span>
+                        )}
+                        <div className="btn-group">
+                          <button
+                            type="button"
+                            className="btn btn--amber btn--compact"
+                            data-case-check-confirm-keep={row.key}
+                            onClick={() => handleConfirmKeepEntry(row)}
+                          >
+                            Save note &amp; keep my entry
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn--compact"
+                            onClick={() => {
+                              setKeepEntryKey(null);
+                              setKeepEntryError('');
+                            }}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {gateWarning && (
         <div className="panel panel--amber" role="alert" data-gate-warning style={{ padding: 12 }}>
@@ -184,9 +408,17 @@ export function ExtractValidateStage({
                   onSetEditing={(id, initialVal) => {
                     setEditingId(id);
                     setDraftVal(initialVal);
+                    setEditError('');
                   }}
-                  onDraftChange={setDraftVal}
-                  onCancelEdit={() => setEditingId(null)}
+                  onDraftChange={(val) => {
+                    setDraftVal(val);
+                    setEditError('');
+                  }}
+                  editError={editError}
+                  onCancelEdit={() => {
+                    setEditingId(null);
+                    setEditError('');
+                  }}
                   onSaveEdit={handleSaveEdit}
                   onToggleConfirmField={(id) => {
                     onToggleConfirmField(id);
@@ -217,6 +449,7 @@ function FragmentGroup({
   firstNeedsReviewRef,
   editingId,
   draftVal,
+  editError,
   onSetEditing,
   onDraftChange,
   onCancelEdit,
@@ -281,6 +514,11 @@ function FragmentGroup({
                     value={draftVal}
                     onChange={(e) => onDraftChange(e.target.value)}
                   />
+                  {editError && (
+                    <span className="field-error" role="alert" data-extract-field-error>
+                      {editError}
+                    </span>
+                  )}
                   <button
                     type="button"
                     className="btn btn--primary btn--compact"
@@ -404,6 +642,11 @@ function FragmentGroup({
                         value={draftVal}
                         onChange={(e) => onDraftChange(e.target.value)}
                       />
+                      {editError && (
+                        <span className="field-error" role="alert" data-extract-field-error>
+                          {editError}
+                        </span>
+                      )}
                       <button
                         type="button"
                         className="btn btn--primary btn--compact"

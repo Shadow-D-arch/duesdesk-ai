@@ -1,13 +1,51 @@
+import { z } from 'zod';
 import { CASE_STATUSES } from '@shared/constants/caseStatuses.js';
-import { formatINR, parseRupeesToPaise } from '@shared/constants/money.js';
+import { formatINR } from '@shared/constants/money.js';
+import { createSchemas } from '@shared/schemas/createSchemas.js';
+import {
+  ALLOWED_FOLLOWUP_CHANNELS,
+  MAX_FREE_TEXT_LENGTH,
+  MIN_DATE_ISO,
+  validateCalendarDate,
+  validateFollowUpDates,
+  validateFreeText,
+  validatePaymentReference,
+  validateRupeeAmountInput,
+} from '@shared/schemas/inputValidation.js';
 import { getValidationGateState } from './extractionStatus.js';
 import { addDaysLocalISO, nowLocalTimestamp, todayLocalISO } from './localDate.js';
+
+const { StoredCaseRecordSchema } = createSchemas(z);
+const FORBIDDEN_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+export function stripDangerousKeys(value) {
+  if (Array.isArray(value)) {
+    return value.map((entry) => stripDangerousKeys(entry));
+  }
+  if (value && typeof value === 'object') {
+    const clean = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (FORBIDDEN_PROTO_KEYS.has(k)) continue;
+      clean[k] = stripDangerousKeys(v);
+    }
+    return clean;
+  }
+  return value;
+}
+
+export function safeJsonParse(rawJson) {
+  const parsed = JSON.parse(rawJson, (key, value) => {
+    if (FORBIDDEN_PROTO_KEYS.has(key)) return undefined;
+    return value;
+  });
+  return stripDangerousKeys(parsed);
+}
 
 export const CASE_STORAGE_KEY = 'duesdesk.cases.v1';
 export const CASE_BACKUP_KEY = 'duesdesk.cases.v1.backup';
 export const CURRENT_SCHEMA_VERSION = 2;
 
-export const FOLLOW_UP_CHANNELS = ['call', 'email', 'WhatsApp', 'visit', 'other'];
+export const FOLLOW_UP_CHANNELS = ALLOWED_FOLLOWUP_CHANNELS;
 
 export const SUPPLIER_REGISTRATION_STATUSES = {
   NOT_CONFIRMED: 'not_confirmed',
@@ -105,10 +143,12 @@ export function deriveSuggestedStatus(caseRecord, today = todayLocalISO()) {
     return 'Partially paid';
   }
 
-  const dueOverdue = Boolean(caseRecord.dueDate && caseRecord.dueDate < today);
-  const followUpOverdue = Boolean(
-    caseRecord.nextFollowUpDate && caseRecord.nextFollowUpDate < today
-  );
+  const validDueDate = validateCalendarDate(caseRecord.dueDate, { required: false }).value;
+  const validNextFollowUp = validateCalendarDate(caseRecord.nextFollowUpDate, {
+    required: false,
+  }).value;
+  const dueOverdue = Boolean(validDueDate && validDueDate < today);
+  const followUpOverdue = Boolean(validNextFollowUp && validNextFollowUp < today);
   if ((dueOverdue || followUpOverdue) && (invoiceBalanceClaimedPaise === null || invoiceBalanceClaimedPaise > 0)) {
     return 'Follow-up required';
   }
@@ -203,56 +243,87 @@ export function collectPaymentReferenceMatches(caseRecord, rawReference) {
 }
 
 export function validatePaymentInput(input, caseRecord, today = todayLocalISO()) {
-  const reference = String(input?.reference || '').trim();
-  const date = String(input?.date || '').trim();
-  const note = String(input?.note || '').trim();
+  const refCheck = validatePaymentReference(String(input?.reference ?? ''));
+  if (!refCheck.valid) {
+    return {
+      valid: false,
+      error: refCheck.error,
+      amountPaise: null,
+      duplicateWarning: null,
+      earlyDateWarning: null,
+      overpaymentWarning: null,
+    };
+  }
+  const reference = refCheck.value;
+
+  const amountCheck = validateRupeeAmountInput(input?.amount, {
+    label: 'Payment amount',
+  });
+  if (!amountCheck.valid) {
+    return {
+      valid: false,
+      error: amountCheck.error,
+      amountPaise: null,
+      duplicateWarning: null,
+      earlyDateWarning: null,
+      overpaymentWarning: null,
+    };
+  }
+  const amountPaise = amountCheck.paise;
+
+  const dateCheck = validateCalendarDate(String(input?.date ?? '').trim(), {
+    required: true,
+    minDate: MIN_DATE_ISO,
+    maxDate: today,
+    label: 'Payment date',
+  });
+  if (!dateCheck.valid) {
+    const rawDate = String(input?.date ?? '').trim();
+    const errMsg =
+      rawDate > today && validateCalendarDate(rawDate, { required: true }).valid
+        ? `Payment date (${rawDate}) cannot be in the future beyond today (${today}).`
+        : dateCheck.error;
+    return {
+      valid: false,
+      error: errMsg,
+      amountPaise: null,
+      duplicateWarning: null,
+      earlyDateWarning: null,
+      overpaymentWarning: null,
+    };
+  }
+  const date = dateCheck.value;
+
+  const noteCheck = validateFreeText(input?.note || '', {
+    required: false,
+    maxLength: MAX_FREE_TEXT_LENGTH,
+    label: 'Payment note',
+  });
+  if (!noteCheck.valid) {
+    return {
+      valid: false,
+      error: noteCheck.error,
+      amountPaise: null,
+      duplicateWarning: null,
+      earlyDateWarning: null,
+      overpaymentWarning: null,
+    };
+  }
+  const note = noteCheck.value;
   const channel = String(input?.channel || 'NEFT').trim() || 'NEFT';
-
-  if (!reference) {
-    return {
-      valid: false,
-      error: 'Enter UTR / remittance reference number.',
-      amountPaise: null,
-      duplicateWarning: null,
-      overpaymentWarning: null,
-    };
-  }
-
-  const amountPaise = parseRupeesToPaise(input?.amount);
-  if (amountPaise === null || amountPaise <= 0) {
-    return {
-      valid: false,
-      error: 'Enter a valid positive INR amount.',
-      amountPaise: null,
-      duplicateWarning: null,
-      overpaymentWarning: null,
-    };
-  }
-
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-    return {
-      valid: false,
-      error: 'Enter a valid payment date (YYYY-MM-DD).',
-      amountPaise: null,
-      duplicateWarning: null,
-      overpaymentWarning: null,
-    };
-  }
-
-  if (date > today) {
-    return {
-      valid: false,
-      error: `Payment date (${date}) cannot be in the future beyond today (${today}).`,
-      amountPaise: null,
-      duplicateWarning: null,
-      overpaymentWarning: null,
-    };
-  }
 
   const dupMatches = collectPaymentReferenceMatches(caseRecord, reference);
   const duplicateWarning =
     dupMatches.length > 0
       ? `Duplicate reference warning: "${reference}" already exists (${dupMatches.map((m) => m.label).join('; ')}). Confirm if intentional.`
+      : null;
+
+  const validInvoiceDate = validateCalendarDate(caseRecord?.invoiceDate, {
+    required: false,
+  }).value;
+  const earlyDateWarning =
+    validInvoiceDate && date < validInvoiceDate
+      ? `Payment date (${date}) is earlier than the invoice date (${validInvoiceDate}). Confirm if this advance payment is intentional.`
       : null;
 
   const existingPaid = (caseRecord?.payments || []).reduce(
@@ -279,7 +350,68 @@ export function validatePaymentInput(input, caseRecord, today = todayLocalISO())
       sourceDoc: note ? `Manual entry (${note})` : 'Manual user entry',
     },
     duplicateWarning,
+    earlyDateWarning,
     overpaymentWarning,
+  };
+}
+
+export function validateFollowUpInput(input, caseRecord, today = todayLocalISO()) {
+  const channel = String(input?.channel || '').trim();
+  if (!ALLOWED_FOLLOWUP_CHANNELS.includes(channel)) {
+    return {
+      valid: false,
+      error: 'Select a valid follow-up channel from the list.',
+      followUp: null,
+    };
+  }
+
+  const outcomeCheck = validateFreeText(input?.outcome || '', {
+    required: false,
+    maxLength: MAX_FREE_TEXT_LENGTH,
+    label: 'Outcome',
+  });
+  if (!outcomeCheck.valid) {
+    return { valid: false, error: outcomeCheck.error, followUp: null };
+  }
+
+  const noteCheck = validateFreeText(input?.note || '', {
+    required: false,
+    maxLength: MAX_FREE_TEXT_LENGTH,
+    label: 'Follow-up note',
+  });
+  if (!noteCheck.valid) {
+    return { valid: false, error: noteCheck.error, followUp: null };
+  }
+
+  if (!outcomeCheck.value && !noteCheck.value) {
+    return {
+      valid: false,
+      error: 'Enter an outcome or note for this follow-up entry.',
+      followUp: null,
+    };
+  }
+
+  const datesCheck = validateFollowUpDates({
+    followUpDate: input?.date,
+    nextFollowUpDate: input?.nextFollowUpDate,
+    invoiceDate: caseRecord?.invoiceDate || null,
+    createdAtDate: caseRecord?.createdAt || null,
+    today,
+  });
+  if (!datesCheck.valid) {
+    return { valid: false, error: datesCheck.error, followUp: null };
+  }
+
+  return {
+    valid: true,
+    error: null,
+    followUp: {
+      date: datesCheck.followUpDate,
+      channel,
+      outcome: outcomeCheck.value || 'Logged',
+      note: noteCheck.value,
+      nextFollowUpDate: datesCheck.nextFollowUpDate,
+    },
   };
 }
 
@@ -434,7 +566,7 @@ export function migrateCasesPayload({
 
   let parsed;
   try {
-    parsed = JSON.parse(rawJson);
+    parsed = safeJsonParse(rawJson);
   } catch {
     const seeded = seedCasesFactory().map(normalizeCaseRecordForV2);
     storage.setItem(CASE_BACKUP_KEY, rawJson);
@@ -455,9 +587,28 @@ export function migrateCasesPayload({
   }
 
   if (parsed && parsed.version === CURRENT_SCHEMA_VERSION && Array.isArray(parsed.cases)) {
+    const validCases = [];
+    let skippedCorrupt = 0;
+
+    for (const rawItem of parsed.cases) {
+      const check = StoredCaseRecordSchema.safeParse(rawItem);
+      if (!check.success) {
+        skippedCorrupt += 1;
+        continue;
+      }
+      try {
+        validCases.push(normalizeCaseRecordForV2(check.data));
+      } catch {
+        skippedCorrupt += 1;
+      }
+    }
+
     return {
-      cases: parsed.cases.map(normalizeCaseRecordForV2),
-      warning: null,
+      cases: validCases,
+      warning:
+        skippedCorrupt > 0
+          ? `Skipped ${skippedCorrupt} corrupted case record(s) from browser storage.`
+          : null,
       migrated: false,
       migrationFailed: false,
     };
@@ -470,7 +621,24 @@ export function migrateCasesPayload({
     if (!parsed || !Array.isArray(parsed.cases)) {
       throw new Error('Malformed v1 case array.');
     }
-    const migratedCases = parsed.cases.map((item) => migrateCaseFn(item));
+
+    const usingCustomMigrator = migrateCaseFn !== normalizeCaseRecordForV2;
+    const migratedCases = [];
+    let skippedCorrupt = 0;
+
+    for (const rawItem of parsed.cases) {
+      if (usingCustomMigrator) {
+        migratedCases.push(migrateCaseFn(rawItem));
+      } else {
+        const check = StoredCaseRecordSchema.safeParse(rawItem);
+        if (!check.success) {
+          skippedCorrupt += 1;
+          continue;
+        }
+        migratedCases.push(migrateCaseFn(check.data));
+      }
+    }
+
     const v2Payload = {
       version: CURRENT_SCHEMA_VERSION,
       updatedAt: nowLocalTimestamp(now),
@@ -479,7 +647,10 @@ export function migrateCasesPayload({
     storage.setItem(CASE_STORAGE_KEY, JSON.stringify(v2Payload));
     return {
       cases: migratedCases,
-      warning: null,
+      warning:
+        skippedCorrupt > 0
+          ? `Skipped ${skippedCorrupt} corrupted case record(s) during storage migration.`
+          : null,
       migrated: true,
       migrationFailed: false,
     };

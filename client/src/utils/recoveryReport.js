@@ -1,5 +1,6 @@
 import { formatINR, parseRupeesToPaise } from '@shared/constants/money.js';
 import { reconcileCaseDocuments } from '@shared/engines/reconciliationEngine.js';
+import { isSafeOfficialGuidanceUrl } from '@shared/schemas/inputValidation.js';
 import { getValidationGateState, isNotPresentField } from './extractionStatus.js';
 import { formatTimestampLocal } from './localDate.js';
 import { inferPaymentOrigin, SUPPLIER_REGISTRATION_STATUSES } from './caseTracking.js';
@@ -882,11 +883,13 @@ export function buildRecoveryReportModel(caseRecord, gateState = getValidationGa
   };
 }
 
-function escapeHtml(text) {
+export function escapeHtml(text) {
   return String(text ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 export function buildPrintableReportHtml(caseRecord, reportModel) {
@@ -920,9 +923,12 @@ export function buildPrintableReportHtml(caseRecord, reportModel) {
               const bodyText = item.excerpt
                 ? `<p style="white-space:pre-wrap">${escapeHtml(item.excerpt)}</p>`
                 : `<p>${escapeHtml(item.message || UNAVAILABLE_GUIDANCE_MESSAGE)}</p>`;
-              const linkHtml = item.sourceUrl
-                ? `<a href="${escapeHtml(item.sourceUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.sourceUrl)}</a>`
+              const safeSourceUrl = isSafeOfficialGuidanceUrl(item.sourceUrl)
+                ? item.sourceUrl
                 : '';
+              const linkHtml = safeSourceUrl
+                ? `<a href="${escapeHtml(safeSourceUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(safeSourceUrl)}</a>`
+                : '<span>Official link unavailable or blocked by security filter</span>';
               return `<div class="box"><strong>${escapeHtml(item.sourceTitle)}</strong> (${escapeHtml(item.statusLabel)})<br/>${bodyText}<small>${linkHtml} · Retrieved: ${escapeHtml(item.retrievedAtDisplay)} · ${escapeHtml(item.disclaimer)}</small></div>`;
             })
             .join('');

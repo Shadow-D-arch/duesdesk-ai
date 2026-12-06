@@ -2,26 +2,42 @@ import { useRef, useState } from 'react';
 import { Download, FileUp, Sparkles, Trash2 } from 'lucide-react';
 import { DOCUMENT_TYPES } from '@shared/constants/caseStatuses.js';
 import { formatINR } from '@shared/constants/money.js';
+import {
+  hasPdfHeaderBytes,
+  MAX_PDF_FILE_BYTES,
+  MAX_PDF_FILES_COUNT,
+  sanitizeDisplayFileName,
+} from '@shared/schemas/inputValidation.js';
 import { EmeraldDataStream } from '../desk-view/EmeraldDataStream.jsx';
 
-const PDF_MAX_BYTES = 5 * 1024 * 1024;
-const PDF_MAX_FILES = 6;
+async function computeFileHashHex(file) {
+  const buf = await file.arrayBuffer();
+  const view = new Uint8Array(buf);
+  const isPdfSignature = hasPdfHeaderBytes(view);
 
-function validatePdfFile(file) {
-  const nameLower = String(file.name || '').toLowerCase();
-  const isPdfExt = nameLower.endsWith('.pdf');
-  const isPdfMime = !file.type || file.type === 'application/pdf';
+  let sha256Hex = null;
+  try {
+    if (typeof crypto !== 'undefined' && crypto?.subtle?.digest) {
+      const digest = await crypto.subtle.digest('SHA-256', buf);
+      sha256Hex = Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    }
+  } catch {
+    sha256Hex = null;
+  }
 
-  if (!isPdfExt || !isPdfMime) {
-    return `Rejected "${file.name}": only PDF files (.pdf, application/pdf) are accepted.`;
+  if (!sha256Hex) {
+    // Fallback deterministic fingerprint if crypto.subtle unavailable in restricted non-HTTPS origins
+    let hash = 2166136261;
+    for (let i = 0; i < view.length; i += 1) {
+      hash ^= view[i];
+      hash = Math.imul(hash, 16777619);
+    }
+    sha256Hex = `fnv-${view.length}-${(hash >>> 0).toString(16)}`;
   }
-  if (file.size > PDF_MAX_BYTES) {
-    return `Rejected "${file.name}": exceeds maximum size limit of 5 MB.`;
-  }
-  if (file.size === 0) {
-    return `Rejected "${file.name}": file appears empty (0 bytes).`;
-  }
-  return null;
+
+  return { isPdfSignature, sha256Hex };
 }
 
 function statusChipForDoc(status) {
@@ -47,6 +63,7 @@ function statusChipForDoc(status) {
 export function UploadStage({
   caseRecord,
   inMemoryFiles,
+  inMemoryFileHashes = {},
   extracting = false,
   extractError = '',
   extractionRunNonce = 0,
@@ -64,29 +81,81 @@ export function UploadStage({
   const [uploadErrors, setUploadErrors] = useState([]);
   const [selectedUploadType, setSelectedUploadType] = useState('invoice');
 
-  function handleIncomingFileList(fileList) {
+  async function handleIncomingFileList(fileList) {
     const errors = [];
     const incoming = Array.from(fileList || []);
     const accepted = [];
 
-    const existingCount = (caseRecord.documents || []).length;
-    if (existingCount + incoming.length > PDF_MAX_FILES) {
-      errors.push(`Maximum ${PDF_MAX_FILES} PDF documents allowed per extraction batch.`);
+    const existingDocs = caseRecord.documents || [];
+    const existingCount = existingDocs.length;
+    if (existingCount + incoming.length > MAX_PDF_FILES_COUNT) {
+      errors.push(
+        `Maximum ${MAX_PDF_FILES_COUNT} PDF documents allowed per case (currently ${existingCount}).`
+      );
     }
 
-    for (const file of incoming.slice(0, Math.max(0, PDF_MAX_FILES - existingCount))) {
-      const err = validatePdfFile(file);
-      if (err) {
-        errors.push(err);
-      } else {
-        accepted.push({
-          file,
-          type: selectedUploadType,
-          sizeBytes: file.size,
-          mimeType: 'application/pdf',
-          name: file.name,
-        });
+    const seenNameSizes = new Set(
+      existingDocs.map(
+        (d) => `${String(d.fileName || '').toLowerCase()}::${d.sizeBytes ?? -1}`
+      )
+    );
+    const seenHashes = new Set(Object.values(inMemoryFileHashes || {}).filter(Boolean));
+
+    const slotsRemaining = Math.max(0, MAX_PDF_FILES_COUNT - existingCount);
+    for (const file of incoming.slice(0, slotsRemaining)) {
+      const displayName = sanitizeDisplayFileName(file.name);
+      const extOk = String(file.name || '').toLowerCase().endsWith('.pdf');
+      const mimeOk = !file.type || file.type === 'application/pdf';
+
+      if (!extOk || !mimeOk) {
+        errors.push(
+          `Rejected "${displayName}": only PDF files (.pdf, application/pdf) are accepted.`
+        );
+        continue;
       }
+      if (file.size === 0) {
+        errors.push(`Rejected "${displayName}": file is empty (0 bytes).`);
+        continue;
+      }
+      if (file.size > MAX_PDF_FILE_BYTES) {
+        errors.push(
+          `Rejected "${displayName}": exceeds maximum size limit of 5 MB.`
+        );
+        continue;
+      }
+
+      const nameSizeKey = `${displayName.toLowerCase()}::${file.size}`;
+      if (seenNameSizes.has(nameSizeKey)) {
+        errors.push(
+          `Rejected "${displayName}": duplicate file (same filename and size already attached).`
+        );
+        continue;
+      }
+
+      const { isPdfSignature, sha256Hex } = await computeFileHashHex(file);
+      if (!isPdfSignature) {
+        errors.push(
+          `Rejected "${displayName}": invalid file contents (%PDF header bytes missing — renamed files are rejected).`
+        );
+        continue;
+      }
+      if (seenHashes.has(sha256Hex)) {
+        errors.push(
+          `Rejected "${displayName}": duplicate file content matches an already attached PDF.`
+        );
+        continue;
+      }
+
+      seenNameSizes.add(nameSizeKey);
+      seenHashes.add(sha256Hex);
+      accepted.push({
+        file,
+        type: selectedUploadType,
+        sizeBytes: file.size,
+        mimeType: 'application/pdf',
+        name: displayName,
+        sha256Hex,
+      });
     }
 
     setUploadErrors(errors);
