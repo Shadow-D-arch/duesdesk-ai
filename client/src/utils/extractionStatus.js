@@ -15,7 +15,14 @@ export function isNotPresentField(field) {
 
 export function isFieldNeedingReview(field) {
   if (!field || isNotPresentField(field)) return false;
-  return Boolean(field.needsReview) && !field.confirmed && !field.explicitlyMissing;
+  if (field.confirmed || field.explicitlyMissing) return false;
+  return Boolean(
+    field.needsReview ||
+      field.status === 'needs_review' ||
+      field.evidenceStatus === 'needs_review' ||
+      field.evidenceStatus === 'evidence_not_found' ||
+      field.evidenceStatus === 'unparseable_amount'
+  );
 }
 
 export function getFieldStatusMeta(field) {
@@ -43,11 +50,11 @@ export function getFieldStatusMeta(field) {
   if (field.explicitlyMissing) {
     return {
       key: 'marked_missing',
-      label: 'Marked missing',
+      label: 'Not in document',
       chipClass: 'status-chip--uploaded',
     };
   }
-  if (field.needsReview) {
+  if (isFieldNeedingReview(field)) {
     return {
       key: 'needs_review',
       label: 'Needs review',
@@ -88,7 +95,11 @@ export function getValidationGateState(caseRecord) {
     (f) => isFieldNeedingReview(f) || isMissingInvoiceDueField(f)
   );
   const awaitingConfirmFields = presentFields.filter(
-    (f) => !f.confirmed && !f.explicitlyMissing && !f.needsReview
+    (f) =>
+      !f.confirmed &&
+      !f.explicitlyMissing &&
+      !isFieldNeedingReview(f) &&
+      !isMissingInvoiceDueField(f)
   );
   const unresolvedFields = presentFields.filter(
     (f) => !f.confirmed && !f.explicitlyMissing

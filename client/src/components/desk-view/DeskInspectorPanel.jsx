@@ -1,5 +1,6 @@
 import { AlertTriangle, FileCheck2, FileWarning, Quote, X } from 'lucide-react';
 import { formatINR } from '@shared/constants/money.js';
+import { HelpTooltip } from '../common/HelpTooltip.jsx';
 import {
   getFieldStatusMeta,
   isFieldNeedingReview,
@@ -95,10 +96,10 @@ export function DeskInspectorPanel({ caseRecord, selectedNode, onClose }) {
             className="btn btn--compact"
             data-inspector-close
             onClick={onClose}
-            aria-label="Close document inspector and return to step"
+            aria-label="Close document inspector"
           >
             <X size={13} aria-hidden="true" />
-            <span>Back to step</span>
+            <span>Close</span>
           </button>
         )}
       </div>
@@ -217,22 +218,44 @@ export function DeskInspectorPanel({ caseRecord, selectedNode, onClose }) {
                   >
                     <div className="desk-field-row__top">
                       <span className="desk-field-row__label">{field.label}</span>
-                      <span
-                        className={`desk-field-badge ${
-                          isFlagged
-                            ? 'desk-field-badge--review'
-                            : 'desk-field-badge--ok'
-                        }`}
-                      >
-                        {statusMeta.label}
-                      </span>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+                        <span
+                          className={`desk-field-badge ${
+                            isFlagged
+                              ? 'desk-field-badge--review'
+                              : 'desk-field-badge--ok'
+                          }`}
+                        >
+                          {statusMeta.label}
+                        </span>
+                        <HelpTooltip
+                          entryId={
+                            statusMeta.key === 'marked_missing' ? 'not-in-document' : 'badges'
+                          }
+                          label={statusMeta.label}
+                        />
+                        {field.editedByYou && (
+                          <>
+                            <span className="desk-field-badge desk-field-badge--ok">
+                              Edited by you
+                            </span>
+                            <HelpTooltip entryId="badges" label="Edited by you" />
+                          </>
+                        )}
+                      </div>
                     </div>
 
                     <div className="desk-field-row__val mono">
                       {field.explicitlyMissing
-                        ? 'Explicitly marked missing'
+                        ? 'Not in document'
                         : field.value || 'Missing (never guessed)'}
                     </div>
+
+                    {field.editedByYou && (
+                      <div className="field-hint mono" style={{ fontSize: 11 }}>
+                        AI read: {field.aiOriginalValue || 'Empty'}
+                      </div>
+                    )}
 
                     {field.reviewReason && isFlagged && (
                       <div className="desk-field-row__reason">{field.reviewReason}</div>

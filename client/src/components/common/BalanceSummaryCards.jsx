@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { formatINR } from '@shared/constants/money.js';
+import { HelpTooltip } from './HelpTooltip.jsx';
 
 export function BalanceSummaryCards({
   financials,
@@ -107,7 +108,10 @@ export function BalanceSummaryCards({
         </div>
 
         <div className="balance-card balance-card--discrepancy">
-          <span className="balance-card__label">Under review (discrepancy)</span>
+          <span className="balance-card__label" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+            <span>Under review (discrepancy)</span>
+            <HelpTooltip entryId="difference-not-deducted" label="Under review" />
+          </span>
           <span
             ref={discRef}
             className="balance-card__value mono"
@@ -121,7 +125,10 @@ export function BalanceSummaryCards({
         </div>
 
         <div className="balance-card balance-card--undisputed">
-          <span className="balance-card__label">Undisputed delivered balance (informational)</span>
+          <span className="balance-card__label" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+            <span>Undisputed delivered balance (informational)</span>
+            <HelpTooltip entryId="claimed-vs-undisputed" label="Undisputed delivered balance" />
+          </span>
           <span
             ref={undisputedRef}
             className="balance-card__value mono"

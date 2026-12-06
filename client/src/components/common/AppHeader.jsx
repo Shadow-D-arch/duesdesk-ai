@@ -1,5 +1,6 @@
-import { AlertTriangle, ArrowLeft } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, HelpCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useHelp } from '../../context/HelpContext.jsx';
 import { BrandMark } from '../Icons.jsx';
 import { BackendHealthDrawer } from './BackendHealthDrawer.jsx';
 
@@ -10,6 +11,7 @@ export function AppHeader({
   healthDrawerOpen,
   onToggleHealthDrawer,
 }) {
+  const { isOpen: helpOpen, openHelp, triggerButtonRef } = useHelp();
   const isOffline = health.status === 'disconnected';
   const showHealthPill = isOffline || devMode;
 
@@ -49,8 +51,8 @@ export function AppHeader({
           </Link>
         </div>
 
-        {showHealthPill && (
-          <div className="header-tools">
+        <div className="header-tools">
+          {showHealthPill && (
             <button
               type="button"
               className={`health-pill health-pill--${health.status}`}
@@ -66,8 +68,21 @@ export function AppHeader({
               )}
               <span>{apiLabel}</span>
             </button>
-          </div>
-        )}
+          )}
+
+          <button
+            ref={triggerButtonRef}
+            type="button"
+            className="help-trigger-btn"
+            data-header-help-btn
+            aria-expanded={helpOpen}
+            aria-haspopup="dialog"
+            onClick={() => openHelp()}
+          >
+            <HelpCircle size={15} aria-hidden="true" />
+            <span>Help</span>
+          </button>
+        </div>
       </div>
 
       {healthDrawerOpen && (

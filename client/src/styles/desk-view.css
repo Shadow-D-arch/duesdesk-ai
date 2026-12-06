@@ -65,6 +65,18 @@
 .desk-inspector-inline {
   border-color: var(--dd-teal-border);
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.42);
+  flex-shrink: 0;
+  max-height: min(45vh, 45%);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(34, 211, 197, 0.48) rgba(10, 16, 20, 0.65);
+}
+
+@media (max-width: 1100px) {
+  .desk-inspector-inline {
+    max-height: 45vh;
+  }
 }
 
 .desk-insights-accordion {
@@ -506,9 +518,62 @@
 }
 
 .desk-checklist-pills {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+
+.desk-checklist-btn {
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(5, 8, 11, 0.72);
+  border: 1px solid var(--dd-border-strong);
+  color: var(--dd-ink-primary);
+  font-size: 11.5px;
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.desk-checklist-btn:hover:not(:disabled) {
+  border-color: var(--dd-teal-border);
+  background: rgba(34, 211, 197, 0.08);
+}
+
+.desk-checklist-btn--amber {
+  border-color: var(--dd-amber-border);
+  background: rgba(255, 176, 32, 0.08);
+}
+
+.desk-checklist-btn--danger {
+  border-color: var(--dd-danger-border);
+  background: rgba(255, 92, 92, 0.08);
+}
+
+.desk-checklist-btn--clear {
+  border-color: var(--dd-emerald-border);
+  background: var(--dd-emerald-bg);
+  color: var(--dd-emerald);
+  cursor: default;
+  opacity: 0.9;
+}
+
+.desk-checklist-btn__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.desk-checklist-btn__hint {
+  font-size: 10.5px;
+  color: var(--dd-ink-secondary);
+}
+
+.desk-checklist-btn--clear .desk-checklist-btn__hint {
+  color: var(--dd-emerald);
 }
 
 .desk-mini-pill {

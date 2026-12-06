@@ -126,16 +126,43 @@
 
 .workspace-split__right {
   min-width: 0;
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 14px;
-  align-content: start;
   padding-right: 4px;
-  padding-bottom: 16px;
+  padding-bottom: 24px;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(34, 211, 197, 0.48) rgba(10, 16, 20, 0.65);
+}
+
+.workspace-split__right::-webkit-scrollbar,
+.desk-inspector-inline::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.workspace-split__right::-webkit-scrollbar-track,
+.desk-inspector-inline::-webkit-scrollbar-track {
+  background: rgba(10, 16, 20, 0.65);
+  border-radius: 999px;
+}
+
+.workspace-split__right::-webkit-scrollbar-thumb,
+.desk-inspector-inline::-webkit-scrollbar-thumb {
+  background: rgba(34, 211, 197, 0.45);
+  border-radius: 999px;
+  border: 2px solid rgba(10, 16, 20, 0.65);
+}
+
+.workspace-split__right::-webkit-scrollbar-thumb:hover,
+.desk-inspector-inline::-webkit-scrollbar-thumb:hover {
+  background: rgba(25, 230, 140, 0.72);
 }
 
 @media (min-width: 1101px) {
   .workspace-main {
-    height: calc(100vh - 59px);
+    height: calc(100vh - 64px);
     min-height: 0;
     overflow: hidden;
     padding-bottom: 12px;
@@ -154,14 +181,17 @@
     flex: 1 1 0;
     min-height: 0;
     height: 100%;
+    grid-template-rows: minmax(0, 1fr);
     align-items: stretch;
   }
 
   .workspace-split__left,
   .workspace-split__right {
     height: 100%;
+    max-height: 100%;
     min-height: 0;
     overflow-y: auto;
+    scrollbar-gutter: stable;
     overscroll-behavior: contain;
   }
 
@@ -170,11 +200,6 @@
     flex-shrink: 0;
     margin-top: 0;
   }
-}
-
-.workspace-split--list .workspace-split__right {
-  height: auto;
-  overflow: visible;
 }
 
 @media print {
@@ -523,11 +548,11 @@
 
 @media (max-width: 1100px) {
   .workspace-main {
-    padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(118px + env(safe-area-inset-bottom, 0px));
   }
 
   .workspace-split {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .workspace-split__left {
@@ -538,8 +563,9 @@
 
   .workspace-split__right {
     max-height: none;
-    overflow: visible;
+    overflow-y: auto;
     padding-right: 0;
+    padding-bottom: 24px;
   }
 }
 

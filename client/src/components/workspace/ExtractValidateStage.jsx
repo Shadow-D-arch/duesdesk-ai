@@ -1,6 +1,19 @@
 import { useState } from 'react';
-import { AlertTriangle, Check, CheckCircle2, FileWarning, Pencil, Plus } from 'lucide-react';
-import { MAX_FREE_TEXT_LENGTH, validateExtractedFieldByType, validateFreeText } from '@shared/schemas/inputValidation.js';
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  FileWarning,
+  Pencil,
+  Plus,
+  RotateCcw,
+} from 'lucide-react';
+import { MAX_FREE_TEXT_LENGTH, validateFreeText } from '@shared/schemas/inputValidation.js';
+import {
+  canMarkFieldNotInDocument,
+  doesEditedValueMatchQuote,
+  NOT_IN_DOCUMENT_TOOLTIP,
+} from '../../utils/extractedFieldEdit.js';
 import {
   getFieldStatusMeta,
   getValidationGateState,
@@ -11,6 +24,8 @@ import {
   checkCaseDetailsAgainstInvoice,
   findCaseFormatWarnings,
 } from '../../utils/workspaceActions.js';
+import { HelpTooltip } from '../common/HelpTooltip.jsx';
+import { FieldEditDialog } from './FieldEditDialog.jsx';
 
 export function ExtractValidateStage({
   stageMode,
@@ -19,14 +34,15 @@ export function ExtractValidateStage({
   stageHeadingRef = null,
   firstNeedsReviewRef = null,
   caseDetailsCheckRef = null,
+  undoMissingState = null,
   onUpdateField,
+  onRevertFieldToAi,
   onToggleConfirmField,
   onMarkFieldMissing,
+  onUndoMarkMissing,
   onResolveCaseDetails,
 }) {
   const [editingId, setEditingId] = useState(null);
-  const [draftVal, setDraftVal] = useState('');
-  const [editError, setEditError] = useState('');
   const [gateWarning, setGateWarning] = useState('');
   const [keepEntryKey, setKeepEntryKey] = useState(null);
   const [keepEntryNote, setKeepEntryNote] = useState('');
@@ -73,23 +89,14 @@ export function ExtractValidateStage({
       : '3. Field Validation & Confirmation Gate';
 
   const firstNeedsReviewId = gate.needsReviewFields[0]?.id || null;
+  const editingField = editingId ? fields.find((f) => f.id === editingId) || null : null;
+  const editingDoc = editingField ? docById.get(editingField.docId) : null;
+  const editingDocLabel =
+    editingDoc?.code || editingDoc?.fileName || editingDoc?.title || 'Document';
 
-  function handleSaveEdit(fieldId, requireNonEmpty = false) {
-    const trimmed = draftVal.trim();
-    if (requireNonEmpty && !trimmed) {
-      setEditError('Enter a value before saving.');
-      return;
-    }
-    const targetField = fields.find((f) => f.id === fieldId);
-    const check = validateExtractedFieldByType(targetField, trimmed || null);
-    if (!check.valid) {
-      setEditError(check.error);
-      return;
-    }
-    onUpdateField(fieldId, check.value);
+  function handleSaveEdit(fieldId, validatedValue, reason) {
+    onUpdateField(fieldId, validatedValue, reason);
     setEditingId(null);
-    setDraftVal('');
-    setEditError('');
     setGateWarning('');
   }
 
@@ -368,13 +375,36 @@ export function ExtractValidateStage({
                 className="btn btn--compact"
                 onClick={() => {
                   setEditingId(invoiceDueDateField.id);
-                  setDraftVal(invoiceDueDateField.value || '');
                 }}
               >
                 <Plus size={12} aria-hidden="true" />
                 <span>Add manually</span>
               </button>
             )}
+          </div>
+        </div>
+      )}
+
+      {undoMissingState && (
+        <div
+          className="panel panel--amber"
+          role="status"
+          data-undo-not-in-doc-banner
+          style={{ padding: 11 }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 13 }}>
+              Marked <strong>{undoMissingState.fieldLabel}</strong> as Not in document.
+            </span>
+            <button
+              type="button"
+              className="btn btn--compact btn--primary"
+              data-undo-not-in-doc-btn
+              onClick={() => onUndoMarkMissing?.()}
+            >
+              <RotateCcw size={12} aria-hidden="true" />
+              <span>Undo</span>
+            </button>
           </div>
         </div>
       )}
@@ -403,23 +433,11 @@ export function ExtractValidateStage({
                   selectedDocId={selectedDocId}
                   firstNeedsReviewId={firstNeedsReviewId}
                   firstNeedsReviewRef={firstNeedsReviewRef}
-                  editingId={editingId}
-                  draftVal={draftVal}
-                  onSetEditing={(id, initialVal) => {
-                    setEditingId(id);
-                    setDraftVal(initialVal);
-                    setEditError('');
+                  onSetEditing={(id) => setEditingId(id)}
+                  onRevertFieldToAi={(id) => {
+                    onRevertFieldToAi?.(id);
+                    setGateWarning('');
                   }}
-                  onDraftChange={(val) => {
-                    setDraftVal(val);
-                    setEditError('');
-                  }}
-                  editError={editError}
-                  onCancelEdit={() => {
-                    setEditingId(null);
-                    setEditError('');
-                  }}
-                  onSaveEdit={handleSaveEdit}
                   onToggleConfirmField={(id) => {
                     onToggleConfirmField(id);
                     setGateWarning('');
@@ -438,6 +456,21 @@ export function ExtractValidateStage({
           </table>
         </div>
       )}
+
+      {editingField && (
+        <FieldEditDialog
+          key={editingField.id}
+          field={editingField}
+          docLabel={editingDocLabel}
+          onSave={handleSaveEdit}
+          onRevertToAi={(id) => {
+            onRevertFieldToAi?.(id);
+            setEditingId(null);
+            setGateWarning('');
+          }}
+          onClose={() => setEditingId(null)}
+        />
+      )}
     </section>
   );
 }
@@ -447,13 +480,8 @@ function FragmentGroup({
   selectedDocId,
   firstNeedsReviewId,
   firstNeedsReviewRef,
-  editingId,
-  draftVal,
-  editError,
   onSetEditing,
-  onDraftChange,
-  onCancelEdit,
-  onSaveEdit,
+  onRevertFieldToAi,
   onToggleConfirmField,
   onMarkFieldMissing,
 }) {
@@ -464,13 +492,17 @@ function FragmentGroup({
     <>
       {presentFields.map((field) => {
         const isSelectedDoc = selectedDocId && field.docId === selectedDocId;
-        const isEditing = editingId === field.id;
         const isMarkedMissing = Boolean(field.explicitlyMissing);
         const isFirstNeedsReview = Boolean(
           firstNeedsReviewId && field.id === firstNeedsReviewId
         );
         const needsFlag = isFieldNeedingReview(field) || isFirstNeedsReview;
         const statusMeta = getFieldStatusMeta(field);
+        const showNotInDocBtn =
+          Boolean(onMarkFieldMissing) && canMarkFieldNotInDocument(field, doc.type);
+        const differsFromQuote =
+          Boolean(field.editedByYou) &&
+          !doesEditedValueMatchQuote(field.value, field.evidenceRef?.sourceText);
 
         return (
           <tr
@@ -504,53 +536,51 @@ function FragmentGroup({
             </td>
 
             <td data-label="Extracted Value" className="mono">
-              {isEditing ? (
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  <input
-                    type="text"
-                    className="field-input"
-                    style={{ minHeight: 30, width: 170 }}
-                    aria-label={`Edit ${field.label}`}
-                    value={draftVal}
-                    onChange={(e) => onDraftChange(e.target.value)}
-                  />
-                  {editError && (
-                    <span className="field-error" role="alert" data-extract-field-error>
-                      {editError}
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    className="btn btn--primary btn--compact"
-                    onClick={() => onSaveEdit(field.id, false)}
-                  >
-                    Save
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn--compact"
-                    onClick={onCancelEdit}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              ) : field.value ? (
-                field.value
+              {field.value ? (
+                <span>{field.value}</span>
               ) : isMarkedMissing ? (
                 <span className="status-chip status-chip--uploaded">
-                  Explicitly marked missing
+                  Not in document
                 </span>
               ) : (
                 <span className="status-chip status-chip--review">
                   Needs review (missing)
                 </span>
               )}
+              {field.editedByYou && (
+                <div className="field-hint mono" data-ai-read-note={field.id}>
+                  AI read: {field.aiOriginalValue || 'Empty'}
+                </div>
+              )}
+              {differsFromQuote && (
+                <div
+                  className="field-hint"
+                  style={{ color: 'var(--dd-amber-soft)' }}
+                  data-quote-differs-note={field.id}
+                >
+                  Your value differs from the quoted text
+                </div>
+              )}
             </td>
 
             <td data-label="Verification / Status">
-              <span className={`status-chip ${statusMeta.chipClass}`}>
-                {statusMeta.label}
-              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                <span className={`status-chip ${statusMeta.chipClass}`}>
+                  {statusMeta.label}
+                </span>
+                <HelpTooltip
+                  entryId={statusMeta.key === 'marked_missing' ? 'not-in-document' : 'badges'}
+                  label={statusMeta.label}
+                />
+                {field.editedByYou && (
+                  <>
+                    <span className="status-chip status-chip--uploaded" data-edited-by-you={field.id}>
+                      Edited by you
+                    </span>
+                    <HelpTooltip entryId="badges" label="Edited by you" />
+                  </>
+                )}
+              </div>
             </td>
 
             <td data-label="Evidence Reference">
@@ -570,7 +600,8 @@ function FragmentGroup({
                 <button
                   type="button"
                   className="btn btn--compact"
-                  onClick={() => onSetEditing(field.id, field.value || '')}
+                  data-edit-field-btn={field.id}
+                  onClick={() => onSetEditing(field.id)}
                 >
                   <Pencil size={12} aria-hidden="true" />
                   <span>Edit</span>
@@ -590,15 +621,28 @@ function FragmentGroup({
                   <Check size={12} aria-hidden="true" />
                   <span>{field.confirmed ? 'Confirmed' : 'Confirm'}</span>
                 </button>
-                {onMarkFieldMissing && (
+                {showNotInDocBtn && (
                   <button
                     type="button"
                     className={`btn btn--compact ${isMarkedMissing ? 'btn--primary' : ''}`}
                     aria-pressed={isMarkedMissing}
+                    title={NOT_IN_DOCUMENT_TOOLTIP}
+                    data-not-in-doc-btn={field.id}
                     onClick={() => onMarkFieldMissing(field.id)}
                   >
                     <FileWarning size={12} aria-hidden="true" />
-                    <span>{isMarkedMissing ? 'Missing marked' : 'Mark Missing'}</span>
+                    <span>{isMarkedMissing ? 'Not in document (set)' : 'Not in document'}</span>
+                  </button>
+                )}
+                {field.editedByYou && onRevertFieldToAi && (
+                  <button
+                    type="button"
+                    className="btn btn--compact"
+                    data-revert-ai-row-btn={field.id}
+                    onClick={() => onRevertFieldToAi(field.id)}
+                  >
+                    <RotateCcw size={12} aria-hidden="true" />
+                    <span>Revert to AI value</span>
                   </button>
                 )}
               </div>
@@ -622,62 +666,20 @@ function FragmentGroup({
               </span>
 
               <div className="btn-group">
-                {notPresentFields.map((f) =>
-                  editingId === f.id ? (
-                    <div
-                      key={f.id}
-                      style={{
-                        display: 'inline-flex',
-                        gap: 6,
-                        alignItems: 'center',
-                        flexWrap: 'wrap',
-                      }}
+                {notPresentFields.map((f) => (
+                  <span key={f.id} className="not-present-chip">
+                    <span>{f.label}</span>
+                    <button
+                      type="button"
+                      className="btn btn--compact"
+                      aria-label={`Add ${f.label} manually for ${docLabel}`}
+                      onClick={() => onSetEditing(f.id)}
                     >
-                      <input
-                        type="text"
-                        className="field-input"
-                        style={{ minHeight: 30, width: 170 }}
-                        placeholder={`Enter ${f.label}...`}
-                        aria-label={`Add ${f.label} manually for ${docLabel}`}
-                        value={draftVal}
-                        onChange={(e) => onDraftChange(e.target.value)}
-                      />
-                      {editError && (
-                        <span className="field-error" role="alert" data-extract-field-error>
-                          {editError}
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        className="btn btn--primary btn--compact"
-                        disabled={!draftVal.trim()}
-                        onClick={() => onSaveEdit(f.id, true)}
-                      >
-                        Save
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn--compact"
-                        onClick={onCancelEdit}
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  ) : (
-                    <span key={f.id} className="not-present-chip">
-                      <span>{f.label}</span>
-                      <button
-                        type="button"
-                        className="btn btn--compact"
-                        aria-label={`Add ${f.label} manually for ${docLabel}`}
-                        onClick={() => onSetEditing(f.id, '')}
-                      >
-                        <Plus size={12} aria-hidden="true" />
-                        <span>Add manually</span>
-                      </button>
-                    </span>
-                  )
-                )}
+                      <Plus size={12} aria-hidden="true" />
+                      <span>Add manually</span>
+                    </button>
+                  </span>
+                ))}
               </div>
             </div>
           </td>

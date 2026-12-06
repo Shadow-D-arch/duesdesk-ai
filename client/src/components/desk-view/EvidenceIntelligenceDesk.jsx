@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react';
 import { formatINR } from '@shared/constants/money.js';
+import { HelpTooltip } from '../common/HelpTooltip.jsx';
 import { useTabHidden } from '../glass/GlassDocCard.jsx';
 import {
   getDocumentVerificationSummary,
   getValidationGateState,
 } from '../../utils/extractionStatus.js';
-import { formatTimestampLocal } from '../../utils/localDate.js';
 import { buildDeskNodes, DeskGrid } from './DeskGrid.jsx';
 import { TelemetryBarChart } from './TelemetryBarChart.jsx';
 import { TelemetryDonut } from './TelemetryDonut.jsx';
@@ -16,6 +16,7 @@ export function EvidenceIntelligenceDesk({
   selectedDocId,
   onSelectDoc,
   onSaveDecision,
+  onChecklistAction,
   reconcileRunNonce,
   prefersReduced,
   isMobile,
@@ -31,6 +32,7 @@ export function EvidenceIntelligenceDesk({
 
   const [calloutRevealed, setCalloutRevealed] = useState(hasSavedDecision);
   const [insightsOpen, setInsightsOpen] = useState(false);
+  const [openChecklistBucket, setOpenChecklistBucket] = useState(null);
   const effectiveRunNonce = reconcileRunNonce || 0;
 
   const claimedRef = useRef(null);
@@ -133,6 +135,7 @@ export function EvidenceIntelligenceDesk({
     label: `${f.label} (${f.value ?? 'Empty'})`,
     reason: f.reviewReason || 'Requires human confirmation.',
   }));
+  const receivedNodes = nodes.filter((n) => !n.isMissing && n.doc);
   const docVerification = getDocumentVerificationSummary(caseRecord);
   const hasDueDateMissing = !caseRecord.dueDate;
 
@@ -201,7 +204,10 @@ export function EvidenceIntelligenceDesk({
         </div>
 
         <div className="desk-telemetry-stat">
-          <span>Under review (discrepancy)</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <span>Under review (discrepancy)</span>
+            <HelpTooltip entryId="difference-not-deducted" label="Under review" />
+          </span>
           <strong
             ref={discrepancyRef}
             data-balance-discrepancy
@@ -219,7 +225,10 @@ export function EvidenceIntelligenceDesk({
         </div>
 
         <div className="desk-telemetry-stat">
-          <span>Undisputed delivered (info)</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <span>Undisputed delivered (info)</span>
+            <HelpTooltip entryId="claimed-vs-undisputed" label="Undisputed delivered balance" />
+          </span>
           <strong
             ref={undisputedRef}
             data-balance-undisputed
@@ -259,7 +268,7 @@ export function EvidenceIntelligenceDesk({
           </span>
           <span className="field-hint mono">
             {docVerification.verifiedDocs}/{docVerification.totalDocs} verified ·{' '}
-            {evidence.missing.length} missing · {(caseRecord.timeline || []).length} events
+            {evidence.missing.length} missing
           </span>
         </button>
 
@@ -282,54 +291,152 @@ export function EvidenceIntelligenceDesk({
             <div className="desk-glass-card">
               <div className="desk-glass-card__title">Evidence Checklist</div>
               <div className="desk-checklist-pills">
-                <span className="desk-mini-pill">
-                  Received <strong className="mono">{evidence.received.length}</strong>
-                </span>
-                <span className="desk-mini-pill">
-                  Missing{' '}
-                  <strong
-                    className="mono"
-                    style={{ color: evidence.missing.length ? 'var(--dd-danger-soft)' : undefined }}
-                  >
-                    {evidence.missing.length}
-                  </strong>
-                </span>
-                <span className="desk-mini-pill">
-                  Conflicting{' '}
-                  <strong
-                    className="mono"
-                    style={{ color: evidence.conflicting.length ? 'var(--dd-amber-soft)' : undefined }}
-                  >
-                    {evidence.conflicting.length}
-                  </strong>
-                </span>
-                <span className="desk-mini-pill">
-                  Needs confirmation <strong className="mono">{needsConfirmItems.length}</strong>
-                </span>
+                <button
+                  type="button"
+                  disabled={evidence.received.length === 0}
+                  data-checklist-chip="received"
+                  aria-expanded={evidence.received.length > 0 && openChecklistBucket === 'received'}
+                  className={`desk-checklist-btn ${
+                    evidence.received.length === 0 ? 'desk-checklist-btn--clear' : ''
+                  }`}
+                  onClick={() =>
+                    setOpenChecklistBucket((prev) => (prev === 'received' ? null : 'received'))
+                  }
+                >
+                  <span className="desk-checklist-btn__top">
+                    <span>Received</span>
+                    <strong className="mono">{evidence.received.length}</strong>
+                  </span>
+                  <span className="desk-checklist-btn__hint">
+                    {evidence.received.length === 0
+                      ? 'All clear'
+                      : 'Open a received document on the desk'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={evidence.missing.length === 0}
+                  data-checklist-chip="missing"
+                  aria-expanded={evidence.missing.length > 0 && openChecklistBucket === 'missing'}
+                  className={`desk-checklist-btn ${
+                    evidence.missing.length === 0
+                      ? 'desk-checklist-btn--clear'
+                      : 'desk-checklist-btn--danger'
+                  }`}
+                  onClick={() =>
+                    setOpenChecklistBucket((prev) => (prev === 'missing' ? null : 'missing'))
+                  }
+                >
+                  <span className="desk-checklist-btn__top">
+                    <span>Missing</span>
+                    <strong className="mono">{evidence.missing.length}</strong>
+                  </span>
+                  <span className="desk-checklist-btn__hint">
+                    {evidence.missing.length === 0
+                      ? 'All clear'
+                      : 'See missing document types & upload'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={evidence.conflicting.length === 0}
+                  data-checklist-chip="conflicting"
+                  className={`desk-checklist-btn ${
+                    evidence.conflicting.length === 0
+                      ? 'desk-checklist-btn--clear'
+                      : 'desk-checklist-btn--amber'
+                  }`}
+                  onClick={() => onChecklistAction?.('reconcile_decision')}
+                >
+                  <span className="desk-checklist-btn__top">
+                    <span>Conflicting</span>
+                    <strong className="mono">{evidence.conflicting.length}</strong>
+                  </span>
+                  <span className="desk-checklist-btn__hint">
+                    {evidence.conflicting.length === 0
+                      ? 'All clear'
+                      : 'Go to Reconcile discrepancy decision'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={needsConfirmItems.length === 0}
+                  data-checklist-chip="needs_confirmation"
+                  className={`desk-checklist-btn ${
+                    needsConfirmItems.length === 0
+                      ? 'desk-checklist-btn--clear'
+                      : 'desk-checklist-btn--amber'
+                  }`}
+                  onClick={() => onChecklistAction?.('extract_review')}
+                >
+                  <span className="desk-checklist-btn__top">
+                    <span>Needs confirmation</span>
+                    <strong className="mono">{needsConfirmItems.length}</strong>
+                  </span>
+                  <span className="desk-checklist-btn__hint">
+                    {needsConfirmItems.length === 0
+                      ? 'All clear'
+                      : 'Review first pending field on Extract'}
+                  </span>
+                </button>
               </div>
-              {(evidence.missing.length > 0 || needsConfirmItems.length > 0) && (
-                <div className="desk-checklist-items">
-                  {[...evidence.missing, ...needsConfirmItems].slice(0, 3).map((item) => (
-                    <div key={item.id} className="field-hint">
-                      • <strong>{item.label}:</strong> {item.reason}
+
+              {openChecklistBucket === 'received' && evidence.received.length > 0 && (
+                <div className="desk-checklist-items" data-checklist-received-list>
+                  <div className="field-hint">Select a received document to inspect on the desk:</div>
+                  <div className="btn-group">
+                    {receivedNodes.length > 0
+                      ? receivedNodes.map((node) => (
+                          <button
+                            key={node.id}
+                            type="button"
+                            className="btn btn--compact"
+                            data-checklist-select-doc={node.id}
+                            onClick={() => onSelectDoc?.(node.id)}
+                          >
+                            {node.doc.title} ({node.doc.code})
+                          </button>
+                        ))
+                      : evidence.received.map((item) => (
+                          <span key={item.id} className="desk-mini-pill">
+                            {item.label}
+                          </span>
+                        ))}
+                  </div>
+                </div>
+              )}
+
+              {openChecklistBucket === 'missing' && evidence.missing.length > 0 && (
+                <div className="desk-checklist-items" data-checklist-missing-list>
+                  {evidence.missing.map((item) => (
+                    <div
+                      key={item.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 8,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <span className="field-hint">
+                        • <strong>{item.label}:</strong> {item.reason}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn--compact btn--primary"
+                        data-checklist-upload-missing={item.id}
+                        onClick={() => onChecklistAction?.('upload')}
+                      >
+                        Upload it
+                      </button>
                     </div>
                   ))}
                 </div>
               )}
-            </div>
-
-            <div className="desk-glass-card">
-              <div className="desk-glass-card__title">Case Activity Timeline</div>
-              <div className="desk-timeline-list">
-                {(caseRecord.timeline || []).slice(0, 3).map((evt) => (
-                  <div key={evt.id} className="desk-timeline-row">
-                    <span className="field-hint mono">
-                      {formatTimestampLocal(evt.timestamp, { includeTime: false })}
-                    </span>
-                    <span style={{ fontSize: 12 }}>{evt.description}</span>
-                  </div>
-                ))}
-              </div>
             </div>
           </div>
         )}

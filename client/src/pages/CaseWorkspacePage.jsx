@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { DOCUMENT_TYPES } from '@shared/constants/caseStatuses.js';
 import { buildDeskNodes } from '../components/desk-view/DeskGrid.jsx';
 import { DeskInspectorPanel } from '../components/desk-view/DeskInspectorPanel.jsx';
@@ -12,6 +12,7 @@ import { StickyActionBar } from '../components/workspace/StickyActionBar.jsx';
 import { UploadStage } from '../components/workspace/UploadStage.jsx';
 import { WorkspaceHeader } from '../components/workspace/WorkspaceHeader.jsx';
 import { useCaseStore } from '../context/CaseStoreContext.jsx';
+import { useHelp } from '../context/HelpContext.jsx';
 import { createSyntheticCaseB } from '../data/syntheticCases.js';
 import { useReducedMotionAndViewport } from '../hooks/useReducedMotion.js';
 import { api } from '../services/api.js';
@@ -42,6 +43,7 @@ export function CaseWorkspacePage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const { cases, loading, migrationWarning, updateCase, exportCaseJson } = useCaseStore();
+  const { registerCaseContext } = useHelp();
   const { prefersReduced, isMobile, shouldDefaultToList } = useReducedMotionAndViewport();
 
   const devMode = resolveDevMode(location.search);
@@ -67,6 +69,18 @@ export function CaseWorkspacePage() {
   const [reconcileRunNonce, setReconcileRunNonce] = useState(0);
   const [paymentCountUpNonce, setPaymentCountUpNonce] = useState(0);
   const [extractionRunNonce, setExtractionRunNonce] = useState(0);
+  const [undoMissingState, setUndoMissingState] = useState(null);
+  const undoTimerRef = useRef(null);
+
+  const clearUndoMissing = useCallback(() => {
+    if (undoTimerRef.current) {
+      clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    setUndoMissingState(null);
+  }, []);
+
+  useEffect(() => () => clearUndoMissing(), [clearUndoMissing]);
 
   const viewMode =
     devMode && userViewMode ? userViewMode : shouldDefaultToList ? 'list' : 'desk';
@@ -159,6 +173,107 @@ export function CaseWorkspacePage() {
     }
   }, [caseRecord, activeStage, prefersReduced]);
 
+  const handleSelectStage = useCallback(
+    (stageId) => {
+      clearUndoMissing();
+      if (stageId === 'reconcile') {
+        setReconcileRunNonce((n) => n + 1);
+      }
+      if (!caseRecord) return;
+      updateCase(caseRecord.id, (prev) => ({
+        ...prev,
+        activeStage: stageId,
+      }));
+    },
+    [caseRecord, clearUndoMissing, updateCase]
+  );
+
+  function handleInspectDoc(docId) {
+    setInspectedDocId(docId);
+    const scrollBehavior = prefersReduced ? 'auto' : 'smooth';
+    if (rightPaneRef.current) {
+      rightPaneRef.current.scrollTo({ top: 0, behavior: scrollBehavior });
+    }
+    if (typeof window !== 'undefined' && window.scrollY > 0) {
+      window.scrollTo({ top: 0, behavior: scrollBehavior });
+    }
+  }
+
+  const focusFirstNeedsReview = useCallback(() => {
+    setTimeout(() => {
+      const targetRow = firstNeedsReviewRef.current;
+      if (!targetRow) return;
+      const scrollBehavior = prefersReduced ? 'auto' : 'smooth';
+      targetRow.scrollIntoView?.({ behavior: scrollBehavior, block: 'center' });
+      const actionBtn = targetRow.querySelector('button, input');
+      if (actionBtn) {
+        actionBtn.focus({ preventScroll: true });
+      } else {
+        targetRow.focus({ preventScroll: true });
+      }
+    }, 60);
+  }, [prefersReduced]);
+
+  const focusDecisionSection = useCallback(() => {
+    setTimeout(() => {
+      const scrollBehavior = prefersReduced ? 'auto' : 'smooth';
+      const targetEl = decisionSectionRef.current;
+      if (!targetEl) return;
+      targetEl.scrollIntoView?.({ behavior: scrollBehavior, block: 'start' });
+      const firstBtn = targetEl.querySelector('button:not([disabled])');
+      (firstBtn || targetEl).focus({ preventScroll: true });
+    }, 60);
+  }, [prefersReduced]);
+
+  const handleChecklistAction = useCallback(
+    (action) => {
+      if (!caseRecord) return;
+      if (action === 'upload') {
+        handleSelectStage('upload');
+        return;
+      }
+      if (action === 'reconcile_decision') {
+        handleSelectStage('reconcile');
+        focusDecisionSection();
+        return;
+      }
+      if (action === 'extract_review') {
+        handleSelectStage('extract');
+        focusFirstNeedsReview();
+      }
+    },
+    [caseRecord, focusDecisionSection, focusFirstNeedsReview, handleSelectStage]
+  );
+
+  const handleHelpNextStepAction = useCallback(
+    (guidance) => {
+      if (!caseRecord || !guidance) return;
+      if (guidance.stageId) {
+        handleSelectStage(guidance.stageId);
+      }
+      if (guidance.actionType === 'first_needs_review') {
+        focusFirstNeedsReview();
+      } else if (guidance.actionType === 'reconcile_decision') {
+        focusDecisionSection();
+      } else if (guidance.actionType === 'case_details_check') {
+        setTimeout(() => {
+          caseDetailsCheckRef.current?.scrollIntoView?.({
+            behavior: prefersReduced ? 'auto' : 'smooth',
+            block: 'start',
+          });
+          caseDetailsCheckRef.current?.focus({ preventScroll: true });
+        }, 60);
+      }
+    },
+    [caseRecord, focusDecisionSection, focusFirstNeedsReview, handleSelectStage, prefersReduced]
+  );
+
+  useEffect(() => {
+    if (!caseRecord) return undefined;
+    registerCaseContext(caseRecord, handleHelpNextStepAction);
+    return () => registerCaseContext(null, null);
+  }, [caseRecord, handleHelpNextStepAction, registerCaseContext]);
+
   if (loading) {
     return (
       <main className="page-container" id="main-content">
@@ -183,42 +298,6 @@ export function CaseWorkspacePage() {
         </div>
       </main>
     );
-  }
-
-  function handleSelectStage(stageId) {
-    if (stageId === 'reconcile') {
-      setReconcileRunNonce((n) => n + 1);
-    }
-    updateCase(caseRecord.id, (prev) => ({
-      ...prev,
-      activeStage: stageId,
-    }));
-  }
-
-  function handleInspectDoc(docId) {
-    setInspectedDocId(docId);
-    const scrollBehavior = prefersReduced ? 'auto' : 'smooth';
-    if (rightPaneRef.current) {
-      rightPaneRef.current.scrollTo({ top: 0, behavior: scrollBehavior });
-    }
-    if (typeof window !== 'undefined' && window.scrollY > 0) {
-      window.scrollTo({ top: 0, behavior: scrollBehavior });
-    }
-  }
-
-  function focusFirstNeedsReview() {
-    requestAnimationFrame(() => {
-      const targetRow = firstNeedsReviewRef.current;
-      if (!targetRow) return;
-      const scrollBehavior = prefersReduced ? 'auto' : 'smooth';
-      targetRow.scrollIntoView?.({ behavior: scrollBehavior, block: 'center' });
-      const actionBtn = targetRow.querySelector('button, input');
-      if (actionBtn) {
-        actionBtn.focus({ preventScroll: true });
-      } else {
-        targetRow.focus({ preventScroll: true });
-      }
-    });
   }
 
   function handleAddFiles(acceptedFiles, { replaceExisting = false } = {}) {
@@ -550,7 +629,8 @@ export function CaseWorkspacePage() {
     };
   }
 
-  function handleUpdateField(fieldId, newVal) {
+  function handleUpdateField(fieldId, newVal, reason = null) {
+    clearUndoMissing();
     updateCase(caseRecord.id, (prev) => {
       const targetField = prev.extractedFields.find((f) => f.id === fieldId);
       const isTermsField =
@@ -558,13 +638,28 @@ export function CaseWorkspacePage() {
         (targetField?.label?.toLowerCase().includes('payment') &&
           targetField?.label?.toLowerCase().includes('term'));
       const trimmedVal = typeof newVal === 'string' ? newVal.trim() : newVal;
+      const prevDisplay = targetField?.value ?? 'empty';
 
       const nextFields = prev.extractedFields.map((f) => {
         if (f.id !== fieldId) return f;
+        const aiOriginalValue =
+          f.aiOriginalValue !== undefined ? f.aiOriginalValue : f.value ?? null;
+        const aiOriginalNeedsReview =
+          f.aiOriginalNeedsReview !== undefined
+            ? f.aiOriginalNeedsReview
+            : Boolean(f.needsReview);
+        const aiOriginalStatus =
+          f.aiOriginalStatus !== undefined ? f.aiOriginalStatus : f.status;
+
         if (trimmedVal) {
           return {
             ...f,
             value: trimmedVal,
+            aiOriginalValue,
+            aiOriginalNeedsReview,
+            aiOriginalStatus,
+            editedByYou: true,
+            editReason: reason || null,
             status: 'human_confirmed',
             explicitlyMissing: false,
             needsReview: false,
@@ -576,6 +671,11 @@ export function CaseWorkspacePage() {
           return {
             ...f,
             value: null,
+            aiOriginalValue,
+            aiOriginalNeedsReview,
+            aiOriginalStatus,
+            editedByYou: false,
+            editReason: null,
             status: 'not_present',
             evidenceStatus: 'not_present',
             explicitlyMissing: false,
@@ -587,6 +687,11 @@ export function CaseWorkspacePage() {
         return {
           ...f,
           value: null,
+          aiOriginalValue,
+          aiOriginalNeedsReview,
+          aiOriginalStatus,
+          editedByYou: true,
+          editReason: reason || null,
           status: 'needs_review',
           explicitlyMissing: false,
           needsReview: true,
@@ -594,6 +699,7 @@ export function CaseWorkspacePage() {
         };
       });
 
+      const reasonPart = reason ? ` (${reason})` : '';
       return syncDocumentsWithFields({
         ...prev,
         ...(isTermsField ? { paymentTerms: trimmedVal || null } : {}),
@@ -603,7 +709,60 @@ export function CaseWorkspacePage() {
             id: `tl-${Date.now()}`,
             timestamp: nowLocalTimestamp(),
             type: 'edit',
-            description: `Reviewer updated "${targetField?.label || fieldId}" to "${trimmedVal || 'empty'}".`,
+            description: `Edited ${targetField?.label || fieldId}: ${prevDisplay} to ${trimmedVal || 'empty'}${reasonPart}`,
+          },
+          ...prev.timeline,
+        ],
+      });
+    });
+  }
+
+  function handleRevertFieldToAi(fieldId) {
+    clearUndoMissing();
+    updateCase(caseRecord.id, (prev) => {
+      const targetField = prev.extractedFields.find((f) => f.id === fieldId);
+      if (!targetField) return prev;
+      const aiVal =
+        targetField.aiOriginalValue !== undefined
+          ? targetField.aiOriginalValue
+          : targetField.value;
+      const isTermsField =
+        targetField.key === 'payment_terms' ||
+        (targetField.label?.toLowerCase().includes('payment') &&
+          targetField.label?.toLowerCase().includes('term'));
+
+      const nextFields = prev.extractedFields.map((f) => {
+        if (f.id !== fieldId) return f;
+        const origReview = Boolean(f.aiOriginalNeedsReview);
+        const origStatus =
+          f.aiOriginalStatus ||
+          (f.evidenceStatus === 'not_present'
+            ? 'not_present'
+            : origReview
+              ? 'needs_review'
+              : 'evidence_verified');
+        return {
+          ...f,
+          value: aiVal ?? null,
+          status: origStatus,
+          needsReview: origReview,
+          confirmed: false,
+          explicitlyMissing: false,
+          editedByYou: false,
+          editReason: null,
+        };
+      });
+
+      return syncDocumentsWithFields({
+        ...prev,
+        ...(isTermsField ? { paymentTerms: aiVal || null } : {}),
+        extractedFields: nextFields,
+        timeline: [
+          {
+            id: `tl-${Date.now()}`,
+            timestamp: nowLocalTimestamp(),
+            type: 'edit',
+            description: `Reverted "${targetField.label}" to AI value (${aiVal || 'empty'}).`,
           },
           ...prev.timeline,
         ],
@@ -612,6 +771,7 @@ export function CaseWorkspacePage() {
   }
 
   function handleToggleConfirmField(fieldId) {
+    clearUndoMissing();
     updateCase(caseRecord.id, (prev) => {
       const nextFields = prev.extractedFields.map((f) =>
         f.id === fieldId
@@ -630,6 +790,7 @@ export function CaseWorkspacePage() {
   }
 
   function handleBulkConfirmAndContinue() {
+    clearUndoMissing();
     let advancedToReconcile = false;
     let blockedByMismatch = false;
     updateCase(caseRecord.id, (prev) => {
@@ -801,8 +962,20 @@ export function CaseWorkspacePage() {
   }
 
   function handleMarkFieldMissing(fieldId) {
+    clearUndoMissing();
+    let snapshot = null;
     updateCase(caseRecord.id, (prev) => {
       const targetField = prev.extractedFields.find((f) => f.id === fieldId);
+      if (!targetField) return prev;
+      const markingNow = !targetField.explicitlyMissing;
+      if (markingNow) {
+        snapshot = {
+          fieldId,
+          fieldLabel: targetField.label || fieldId,
+          previousField: { ...targetField },
+          previousDueDate: prev.dueDate ?? null,
+        };
+      }
       const isDueDateField =
         targetField?.key === 'due_date' ||
         targetField?.label?.toLowerCase().includes('due date');
@@ -813,13 +986,37 @@ export function CaseWorkspacePage() {
               value: null,
               confirmed: false,
               needsReview: false,
-              explicitlyMissing: !f.explicitlyMissing,
+              explicitlyMissing: markingNow,
             }
           : f
       );
       return syncDocumentsWithFields({
         ...prev,
         ...(isDueDateField ? { dueDate: null } : {}),
+        extractedFields: nextFields,
+      });
+    });
+
+    if (snapshot) {
+      setUndoMissingState(snapshot);
+      undoTimerRef.current = setTimeout(() => {
+        setUndoMissingState(null);
+        undoTimerRef.current = null;
+      }, 10000);
+    }
+  }
+
+  function handleUndoMarkMissing() {
+    if (!undoMissingState) return;
+    const { fieldId, previousField, previousDueDate } = undoMissingState;
+    clearUndoMissing();
+    updateCase(caseRecord.id, (prev) => {
+      const nextFields = prev.extractedFields.map((f) =>
+        f.id === fieldId ? { ...previousField } : f
+      );
+      return syncDocumentsWithFields({
+        ...prev,
+        dueDate: previousDueDate,
         extractedFields: nextFields,
       });
     });
@@ -1136,6 +1333,7 @@ export function CaseWorkspacePage() {
               selectedDocId={inspectedDocId}
               onSelectDoc={handleInspectDoc}
               onSaveDecision={handleSaveDecision}
+              onChecklistAction={handleChecklistAction}
               reconcileRunNonce={reconcileRunNonce}
               prefersReduced={prefersReduced}
               isMobile={isMobile}
@@ -1179,9 +1377,12 @@ export function CaseWorkspacePage() {
               stageHeadingRef={stageHeadingRef}
               firstNeedsReviewRef={firstNeedsReviewRef}
               caseDetailsCheckRef={caseDetailsCheckRef}
+              undoMissingState={undoMissingState}
               onUpdateField={handleUpdateField}
+              onRevertFieldToAi={handleRevertFieldToAi}
               onToggleConfirmField={handleToggleConfirmField}
               onMarkFieldMissing={handleMarkFieldMissing}
+              onUndoMarkMissing={handleUndoMarkMissing}
               onResolveCaseDetails={handleResolveCaseDetails}
             />
           )}

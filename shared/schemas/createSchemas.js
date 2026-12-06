@@ -105,6 +105,11 @@ export function createSchemas(z) {
     explicitlyMissing: z.boolean().optional(),
     evidenceStatus: z.string().optional(),
     evidenceRef: LenientEvidenceRefSchema.nullable().optional(),
+    aiOriginalValue: z.string().nullable().optional(),
+    aiOriginalNeedsReview: z.boolean().optional(),
+    aiOriginalStatus: z.string().optional(),
+    editedByYou: z.boolean().optional(),
+    editReason: z.string().nullable().optional(),
   });
 
   const PaymentRecordSchema = z.object({
