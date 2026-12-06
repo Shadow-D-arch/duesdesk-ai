@@ -1,30 +1,24 @@
-const HEALTH_ENDPOINT = '/api/health';
+import { ApiError, apiClient } from './apiClient.js';
 
 /**
- * Queries the Express backend health endpoint via Vite's /api proxy.
- * Uses an AbortSignal so callers can cancel stale requests cleanly.
+ * Queries the Express backend health endpoint via the shared API client.
+ * Preserves AbortSignal support and validates the Phase 1 health contract.
  */
-export async function fetchHealthStatus({ signal } = {}) {
-  const response = await fetch(HEALTH_ENDPOINT, {
-    method: 'GET',
-    headers: {
-      Accept: 'application/json',
-    },
+export async function fetchHealthStatus({ signal, timeoutMs } = {}) {
+  const { status, data } = await apiClient.get('/health', {
     signal,
+    timeoutMs,
   });
 
-  if (!response.ok) {
-    throw new Error(`Server responded with HTTP ${response.status}`);
-  }
-
-  const data = await response.json();
-
   if (!data || data.status !== 'ok') {
-    throw new Error('Unexpected health response payload from server');
+    throw new ApiError('Unexpected health response payload from server', {
+      status,
+      code: 'INVALID_HEALTH_PAYLOAD',
+    });
   }
 
   return {
-    httpStatus: response.status,
+    httpStatus: status,
     payload: data,
   };
 }

@@ -1,0 +1,156 @@
+/* Performant Gated Motion Rules: Only transform, opacity, clip-path, stroke-dashoffset */
+
+.btn,
+.stage-step,
+.nav-link,
+.view-toggle__btn,
+.desk-doc-card {
+  transition:
+    transform var(--dd-dur-fast) var(--dd-ease-out),
+    opacity var(--dd-dur-ui) var(--dd-ease-out);
+}
+
+.btn:active:not(:disabled),
+.desk-doc-card:active {
+  transform: scale(0.985);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover:not(:disabled),
+  .stage-step:hover {
+    transform: translateY(-1px);
+  }
+
+  .desk-doc-card:hover {
+    transform: translateZ(24px) translateY(-2px);
+  }
+}
+
+/* One-shot Pathway Line Draw When Entering RECONCILE */
+@keyframes pathDrawOnce {
+  from {
+    stroke-dashoffset: 520;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.pathway-draw-once {
+  stroke-dasharray: 520;
+  stroke-dashoffset: 0;
+  animation: pathDrawOnce 680ms var(--dd-ease-out) forwards;
+}
+
+@keyframes amberPulseOpacity {
+  0%,
+  100% {
+    opacity: 0.62;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.pathway-amber-pulse {
+  animation: amberPulseOpacity 2.2s ease-in-out infinite;
+}
+
+@keyframes fadeInEntrance {
+  from {
+    opacity: 0;
+    clip-path: inset(0 0 8% 0);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+.stage-reveal {
+  animation: fadeInEntrance 220ms var(--dd-ease-out) both;
+}
+
+@keyframes reportSectionIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.report-section--stagger {
+  animation: reportSectionIn 220ms var(--dd-ease-out) both;
+}
+
+@keyframes approveConfirmPulse {
+  0% {
+    opacity: 0.85;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.btn--approve-pulse {
+  background: var(--dd-teal-bg);
+  border-color: var(--dd-teal);
+  color: var(--dd-teal);
+  animation: approveConfirmPulse 620ms var(--dd-ease-out) 1;
+}
+
+@keyframes spinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin-icon {
+  animation: spinSlow 0.9s linear infinite;
+}
+
+/* Strict Reduced-Motion Fallbacks */
+@media (prefers-reduced-motion: reduce) {
+  .btn,
+  .stage-step,
+  .nav-link,
+  .view-toggle__btn,
+  .desk-doc-card,
+  .stage-reveal,
+  .report-section--stagger,
+  .btn--approve-pulse {
+    transition: opacity 120ms ease;
+    animation: none;
+  }
+
+  .desk-plane {
+    transform: none;
+  }
+
+  .desk-doc-card:hover,
+  .desk-doc-card:active,
+  .btn:hover:not(:disabled),
+  .btn:active:not(:disabled),
+  .stage-step:hover {
+    transform: none;
+  }
+
+  .pathway-draw-once,
+  .pathway-amber-pulse,
+  .spin-icon {
+    animation: none;
+    stroke-dasharray: none;
+  }
+}

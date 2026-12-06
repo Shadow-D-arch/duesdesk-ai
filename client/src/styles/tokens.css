@@ -1,55 +1,56 @@
 :root {
-  /* Surfaces: warm treasury ledger paper + crisp white cards */
-  --bg-canvas: #f7f6f2;
-  --bg-surface: #ffffff;
-  --bg-surface-subtle: #efede6;
-  --bg-code: #f3f1ea;
+  /* Phase 1 Official Evidence Intelligence Palette */
+  --dd-bg-void: #07090b;
+  --dd-bg-desk: #0c1115;
+  --dd-bg-glass: rgba(12, 17, 21, 0.8);
+  --dd-bg-glass-elev: rgba(16, 23, 29, 0.9);
+  --dd-border-glass: rgba(233, 236, 239, 0.14);
+  --dd-border-strong: rgba(233, 236, 239, 0.28);
 
-  /* Ink & borders */
-  --ink-primary: #111c1a;
-  --ink-secondary: #43524f;
-  --ink-muted: #5d6c68;
-  --border-subtle: rgba(17, 28, 26, 0.11);
-  --border-strong: rgba(17, 28, 26, 0.22);
+  /* Document Surfaces & Accessible Text Contrast */
+  --dd-paper: #e9ecef;
+  --dd-paper-ink: #0c1115;
+  --dd-paper-muted: #38444f;
 
-  /* Brand & action accent (restrained deep teal) */
-  --accent: #0f766e;
-  --accent-hover: #0c625b;
-  --accent-active: #094e48;
-  --accent-tint: rgba(15, 118, 110, 0.08);
-  --ink-on-accent: #ffffff;
+  --dd-ink-primary: #f3f6f8;
+  --dd-ink-secondary: #c5ced6;
+  --dd-ink-muted: #8b99a6;
 
-  /* Semantic connection states */
-  --status-ok: #15803d;
-  --status-ok-bg: #edf7f0;
-  --status-ok-border: rgba(21, 128, 61, 0.24);
+  /* Semantic Status & Evidence Pathway Accents */
+  --dd-emerald: #19e68c;
+  --dd-emerald-bg: rgba(25, 230, 140, 0.14);
+  --dd-emerald-border: rgba(25, 230, 140, 0.36);
 
-  --status-loading: #9a5b08;
-  --status-loading-bg: #fdf6e9;
-  --status-loading-border: rgba(154, 91, 8, 0.24);
+  --dd-teal: #22d3c5;
+  --dd-teal-bg: rgba(34, 211, 197, 0.14);
+  --dd-teal-border: rgba(34, 211, 197, 0.38);
 
-  --status-error: #b91c1c;
-  --status-error-bg: #fef2f2;
-  --status-error-border: rgba(185, 28, 28, 0.24);
+  --dd-cyan: #38bdf8;
+  --dd-cyan-bg: rgba(56, 189, 248, 0.14);
+  --dd-cyan-border: rgba(56, 189, 248, 0.36);
+
+  --dd-amber: #ffb020;
+  --dd-amber-soft: #ffd98e;
+  --dd-amber-bg: rgba(255, 176, 32, 0.14);
+  --dd-amber-border: rgba(255, 176, 32, 0.56);
+
+  --dd-danger: #ff5a5f;
+  --dd-danger-soft: #ffb4b7;
+  --dd-danger-bg: rgba(255, 90, 95, 0.14);
+  --dd-danger-border: rgba(255, 90, 95, 0.45);
 
   /* Typography */
-  --font-sans: 'Host Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
+  --dd-font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --dd-font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
 
-  /* Layout & spacing */
-  --container-max: 1120px;
-  --gutter: clamp(20px, 4vw, 48px);
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-pill: 999px;
+  /* Geometry */
+  --dd-radius-sm: 6px;
+  --dd-radius-md: 10px;
+  --dd-radius-lg: 14px;
+  --dd-radius-pill: 999px;
 
-  /* Depth: soft offset shadows without colored halos */
-  --shadow-card:
-    0 1px 2px rgba(17, 28, 26, 0.04),
-    0 8px 24px -12px rgba(17, 28, 26, 0.08);
-
-  /* Motion: Emil Kowalski custom ease-out curves */
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --ease-ui: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* Motion */
+  --dd-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --dd-dur-fast: 150ms;
+  --dd-dur-ui: 220ms;
 }

@@ -1,79 +1,36 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
+import { Navigate, Route, Routes } from 'react-router-dom';
 import { Footer } from './components/Footer.jsx';
-import { Header } from './components/Header.jsx';
-import { HeroSection } from './components/HeroSection.jsx';
-import { WorkflowOverview } from './components/WorkflowOverview.jsx';
-import { fetchHealthStatus } from './services/healthService.js';
+import { AppHeader } from './components/common/AppHeader.jsx';
+import { useHealthStatus } from './hooks/useHealthStatus.js';
+import { CaseWorkspacePage } from './pages/CaseWorkspacePage.jsx';
+import { CreateCasePage } from './pages/CreateCasePage.jsx';
+import { HomeCasesPage } from './pages/HomeCasesPage.jsx';
+import { GlassCardDeck } from './lab/glass/GlassCardDeck.jsx';
 
 export default function App() {
-  const [status, setStatus] = useState('loading');
-  const [healthData, setHealthData] = useState(null);
-  const [httpStatus, setHttpStatus] = useState(null);
-  const [errorMessage, setErrorMessage] = useState('');
-  const [lastCheckedAt, setLastCheckedAt] = useState(null);
-  const abortControllerRef = useRef(null);
-
-  const checkBackendHealth = useCallback(async () => {
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
-
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-
-    setStatus('loading');
-    setErrorMessage('');
-
-    try {
-      const result = await fetchHealthStatus({ signal: controller.signal });
-      setHealthData(result.payload);
-      setHttpStatus(result.httpStatus);
-      setStatus('connected');
-      setLastCheckedAt(new Date());
-    } catch (error) {
-      if (error.name === 'AbortError') {
-        return;
-      }
-      setHealthData(null);
-      setHttpStatus(null);
-      setErrorMessage(
-        error instanceof Error ? error.message : 'Unable to connect to backend'
-      );
-      setStatus('disconnected');
-      setLastCheckedAt(new Date());
-    }
-  }, []);
-
-  useEffect(() => {
-    checkBackendHealth();
-
-    return () => {
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-      }
-    };
-  }, [checkBackendHealth]);
+  const health = useHealthStatus();
+  const [healthDrawerOpen, setHealthDrawerOpen] = useState(false);
 
   return (
-    <div className="app-shell" id="top">
-      <a className="skip-link" href="#main-content">
-        Skip to content
+    <div className="app-shell">
+      <a href="#main-content" className="skip-link">
+        Skip to main content
       </a>
 
-      <Header status={status} />
+      <AppHeader
+        health={health}
+        healthDrawerOpen={healthDrawerOpen}
+        onToggleHealthDrawer={() => setHealthDrawerOpen((prev) => !prev)}
+      />
 
-      <main className="main-content" id="main-content">
-        <HeroSection
-          status={status}
-          healthData={healthData}
-          httpStatus={httpStatus}
-          errorMessage={errorMessage}
-          lastCheckedAt={lastCheckedAt}
-          onRetry={checkBackendHealth}
-        />
-
-        <WorkflowOverview />
-      </main>
+      <Routes>
+        <Route path="/" element={<HomeCasesPage />} />
+        <Route path="/cases/new" element={<CreateCasePage />} />
+        <Route path="/cases/:caseId" element={<CaseWorkspacePage />} />
+        <Route path="/lab/glass" element={<GlassCardDeck />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
 
       <Footer />
     </div>

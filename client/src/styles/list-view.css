@@ -1,0 +1,360 @@
+/* Accessible Workspace List View & 5-Stage Case Workflow Panels */
+
+.workspace-header {
+  border-radius: var(--dd-radius-lg);
+  border: 1px solid var(--dd-border-glass);
+  background: var(--dd-bg-glass);
+  padding: 14px 18px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+}
+
+.workspace-header__title {
+  font-size: clamp(18px, 2vw, 22px);
+  font-weight: 700;
+}
+
+.workspace-header__sub {
+  font-size: 12.5px;
+  color: var(--dd-ink-secondary);
+  margin-top: 2px;
+}
+
+.view-toggle {
+  display: inline-flex;
+  border-radius: var(--dd-radius-sm);
+  border: 1px solid var(--dd-border-strong);
+  background: var(--dd-bg-void);
+  padding: 3px;
+  gap: 3px;
+}
+
+.view-toggle__btn {
+  min-height: 30px;
+  padding: 4px 11px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dd-ink-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.view-toggle__btn--active {
+  background: var(--dd-teal);
+  color: #051412;
+}
+
+/* 5-Stage Rail: UPLOAD -> EXTRACT -> VALIDATE -> RECONCILE -> REVIEW */
+.stage-rail {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.stage-step {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 12px;
+  border-radius: var(--dd-radius-md);
+  border: 1px solid var(--dd-border-glass);
+  background: var(--dd-bg-desk);
+  color: var(--dd-ink-secondary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.stage-step--active {
+  border-color: var(--dd-emerald);
+  background: rgba(25, 230, 140, 0.12);
+  color: var(--dd-ink-primary);
+}
+
+.stage-step__num {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--dd-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.stage-step__label {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.stage-step__title {
+  display: block;
+  font-size: 12px;
+  color: var(--dd-ink-muted);
+}
+
+/* Upload Zone & Staged In-Memory Documents */
+.dropzone {
+  border: 1.5px dashed var(--dd-teal-border);
+  border-radius: var(--dd-radius-md);
+  background: rgba(34, 211, 197, 0.05);
+  padding: 20px;
+  text-align: center;
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+}
+
+.dropzone--active {
+  border-color: var(--dd-emerald);
+  background: rgba(25, 230, 140, 0.1);
+}
+
+.doc-grid-list {
+  display: grid;
+  gap: 8px;
+}
+
+.doc-row {
+  padding: 10px 12px;
+  border-radius: var(--dd-radius-sm);
+  border: 1px solid var(--dd-border-glass);
+  background: var(--dd-bg-desk);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+
+.doc-row--exception {
+  border-color: var(--dd-amber-border);
+  background: rgba(255, 176, 32, 0.06);
+}
+
+/* Field-by-Field Extraction Table */
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.data-table th,
+.data-table td {
+  text-align: left;
+  padding: 10px 10px;
+  border-bottom: 1px solid var(--dd-border-glass);
+  vertical-align: top;
+}
+
+.data-table th {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--dd-ink-muted);
+}
+
+.evidence-quote {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: var(--dd-bg-void);
+  border: 1px solid var(--dd-border-glass);
+  font-family: var(--dd-font-mono);
+  font-size: 11.5px;
+  color: var(--dd-ink-secondary);
+}
+
+.extract-not-present-row td {
+  background: rgba(12, 17, 21, 0.55);
+  border-bottom: 1px solid var(--dd-border-glass);
+  padding: 9px 12px;
+}
+
+.extract-not-present-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+
+.not-present-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 4px 3px 9px;
+  border-radius: var(--dd-radius-sm);
+  border: 1px solid var(--dd-border-glass);
+  background: rgba(7, 9, 11, 0.72);
+  font-size: 12px;
+  color: var(--dd-ink-secondary);
+}
+
+/* Reconcile Checks & Checklist */
+.recon-checks {
+  display: grid;
+  gap: 8px;
+}
+
+.recon-check-card {
+  padding: 11px 13px;
+  border-radius: var(--dd-radius-sm);
+  border: 1px solid var(--dd-border-glass);
+  background: var(--dd-bg-desk);
+  display: grid;
+  gap: 4px;
+}
+
+.recon-check-card--warn {
+  border-color: var(--dd-amber-border);
+  background: rgba(255, 176, 32, 0.08);
+}
+
+.checklist-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.checklist-bucket {
+  padding: 12px;
+  border-radius: var(--dd-radius-sm);
+  border: 1px solid var(--dd-border-glass);
+  background: var(--dd-bg-desk);
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.checklist-bucket__title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--dd-ink-primary);
+  display: flex;
+  justify-content: space-between;
+}
+
+.checklist-item {
+  font-size: 12px;
+  color: var(--dd-ink-secondary);
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: rgba(7, 9, 11, 0.65);
+}
+
+/* Review Stage & 10-Section Recovery Report */
+.review-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(320px, 0.9fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.report-sections {
+  display: grid;
+  gap: 12px;
+}
+
+.report-section {
+  padding: 12px 14px;
+  border-radius: var(--dd-radius-sm);
+  border: 1px solid var(--dd-border-glass);
+  background: var(--dd-bg-desk);
+  display: grid;
+  gap: 6px;
+}
+
+.report-section__title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--dd-teal);
+}
+
+.report-section__body {
+  font-size: 12.5px;
+  color: var(--dd-ink-secondary);
+  line-height: 1.55;
+}
+
+.timeline-list {
+  display: grid;
+  gap: 8px;
+}
+
+.timeline-item {
+  padding: 9px 11px;
+  border-radius: var(--dd-radius-sm);
+  border-left: 2px solid var(--dd-cyan);
+  background: var(--dd-bg-desk);
+  display: grid;
+  gap: 3px;
+}
+
+@media (max-width: 760px) {
+  .data-table,
+  .data-table tbody,
+  .data-table tr,
+  .data-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .data-table thead {
+    display: none;
+  }
+
+  .data-table tr {
+    border: 1px solid var(--dd-border-glass);
+    border-radius: var(--dd-radius-sm);
+    padding: 10px 12px;
+    margin-bottom: 10px;
+    display: grid;
+    gap: 8px;
+  }
+
+  .data-table td {
+    border-bottom: 0;
+    padding: 0;
+    display: grid;
+    gap: 3px;
+  }
+
+  .data-table td::before {
+    content: attr(data-label);
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--dd-ink-muted);
+  }
+}
+
+@media (max-width: 960px) {
+  .stage-rail {
+    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  }
+
+  .review-grid {
+    grid-template-columns: 1fr;
+  }
+}

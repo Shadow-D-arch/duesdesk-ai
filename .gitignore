@@ -6,45 +6,62 @@ server/node_modules/
 # Environment variables (never commit real secrets)
 .env
 .env.*
-!.env.example
 server/.env
 server/.env.*
-!server/.env.example
 client/.env
 client/.env.*
+!.env.example
+!server/.env.example
 !client/.env.example
 
-# Future local uploads and data directories
+# Future local uploads and runtime data
 server/uploads/
 server/data/
 
-# Production build output
+# Production build & test coverage output
 dist/
 build/
 client/dist/
 client/build/
+coverage/
 
-# Logs and temporary files
+# Logs, OS & editor files
+logs/
 *.log
 npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
 .DS_Store
 Thumbs.db
+desktop.ini
+.vscode/
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+*~
 *.tmp
 *.temp
-.vscode/.ropeproject
 
-# Design-tool local runtime artifacts
+# Test frames, screenshots, Playwright/browser outputs & scratch folders
+# (Does NOT ignore synthetic demo-documents/ or server/scripts/generateDemoPdfs.js)
+screenshots/
+frames/
+test-frames/
+browser_evidence/
+browser_sandbox/
+test-results/
+playwright-report/
+scratch/
+tmp/
+.tmp/
+
+# Design-tool local runtime & skill cache artifacts
 .impeccable/config.local.json
 .impeccable/questions/
 .impeccable/mocks/
 .impeccable/review/
+.impeccable/hook.cache.json
 .taste-skill/
-
-# Local AI agent skill installations
 .agent/
 .agents/
-
-# Impeccable local cache
-.impeccable/hook.cache.json

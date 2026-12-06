@@ -1,0 +1,43 @@
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox="0 0 960 96"
+  preserveAspectRatio="none"
+  role="img"
+  aria-label="Holographic document-to-intelligence processing conduit"
+>
+  <defs>
+    <linearGradient id="dd-holo-stream" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f5f2eb" stop-opacity="0.35" />
+      <stop offset="35%" stop-color="#10b981" stop-opacity="0.85" />
+      <stop offset="72%" stop-color="#2dd4bf" stop-opacity="0.9" />
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.85" />
+    </linearGradient>
+
+    <linearGradient id="dd-scan-beam" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0" />
+      <stop offset="50%" stop-color="#6ee7b7" stop-opacity="0.65" />
+      <stop offset="100%" stop-color="#10b981" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+
+  <g id="holographic-conduit-track">
+    <line
+      x1="28"
+      y1="48"
+      x2="932"
+      y2="48"
+      stroke="rgba(45, 212, 191, 0.18)"
+      stroke-width="2"
+    />
+    <line
+      x1="28"
+      y1="48"
+      x2="932"
+      y2="48"
+      stroke="url(#dd-holo-stream)"
+      stroke-width="2.2"
+      stroke-dasharray="8 6"
+    />
+    <rect x="0" y="16" width="180" height="64" rx="8" fill="url(#dd-scan-beam)" opacity="0.28" />
+  </g>
+</svg>

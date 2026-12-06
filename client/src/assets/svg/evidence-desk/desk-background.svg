@@ -1,0 +1,88 @@
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox="0 0 1200 720"
+  preserveAspectRatio="xMidYMid slice"
+  role="img"
+  aria-label="Evidence command desk dark tabletop surface and investigation grid"
+>
+  <defs>
+    <linearGradient id="dd-desk-base" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#050809" />
+      <stop offset="52%" stop-color="#081513" />
+      <stop offset="100%" stop-color="#040808" />
+    </linearGradient>
+
+    <radialGradient id="dd-desk-emerald-glow" cx="46%" cy="46%" r="54%">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.14" />
+      <stop offset="58%" stop-color="#0d9488" stop-opacity="0.05" />
+      <stop offset="100%" stop-color="#050809" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="dd-desk-amber-accent" cx="78%" cy="76%" r="36%">
+      <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="dd-desk-vignette" cx="50%" cy="50%" r="72%">
+      <stop offset="65%" stop-color="#000000" stop-opacity="0" />
+      <stop offset="100%" stop-color="#020405" stop-opacity="0.58" />
+    </radialGradient>
+
+    <pattern id="dd-grid-minor" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path
+        d="M 32 0 L 0 0 0 32"
+        fill="none"
+        stroke="#2dd4bf"
+        stroke-opacity="0.06"
+        stroke-width="0.75"
+      />
+    </pattern>
+
+    <pattern id="dd-grid-major" width="160" height="160" patternUnits="userSpaceOnUse">
+      <rect width="160" height="160" fill="url(#dd-grid-minor)" />
+      <path
+        d="M 160 0 L 0 0 0 160"
+        fill="none"
+        stroke="#2dd4bf"
+        stroke-opacity="0.14"
+        stroke-width="1"
+      />
+      <circle cx="0" cy="0" r="1.5" fill="#2dd4bf" fill-opacity="0.28" />
+    </pattern>
+  </defs>
+
+  <!-- Layer 1: Dark tabletop substrate -->
+  <g id="layer-tabletop-base">
+    <rect width="1200" height="720" fill="url(#dd-desk-base)" />
+  </g>
+
+  <!-- Layer 2: Peripheral atmospheric illumination -->
+  <g id="layer-ambient-lighting">
+    <rect width="1200" height="720" fill="url(#dd-desk-emerald-glow)" />
+    <rect width="1200" height="720" fill="url(#dd-desk-amber-accent)" />
+  </g>
+
+  <!-- Layer 3: Precision investigation grid & calibration reticles -->
+  <g id="layer-investigation-grid">
+    <rect width="1200" height="720" fill="url(#dd-grid-major)" />
+    <rect
+      x="18"
+      y="18"
+      width="1164"
+      height="684"
+      rx="10"
+      fill="none"
+      stroke="#2dd4bf"
+      stroke-opacity="0.15"
+      stroke-width="1"
+    />
+    <!-- Corner calibration brackets -->
+    <g stroke="#2dd4bf" stroke-opacity="0.45" stroke-width="1.5" fill="none">
+      <path d="M 18 42 V 18 H 42" />
+      <path d="M 1158 18 H 1182 V 42" />
+      <path d="M 18 678 V 702 H 42" />
+      <path d="M 1158 702 H 1182 V 678" />
+    </g>
+    <rect width="1200" height="720" fill="url(#dd-desk-vignette)" />
+  </g>
+</svg>

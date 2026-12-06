@@ -1,0 +1,123 @@
+/* Isolated Motion Lab: /lab/glass
+   Stage, 3D fan layout, and ambient glow (card core lives in src/components/glass/glass-card.css) */
+
+.glass-lab-root {
+  --glass-ease: cubic-bezier(0.23, 1, 0.32, 1);
+  position: relative;
+  min-height: calc(100svh - 108px);
+  width: 100%;
+  background-color: #050505;
+  color: #f3f6f8;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 20px 36px;
+  overflow: hidden;
+  font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+.glass-lab-header {
+  position: relative;
+  z-index: 30;
+  text-align: center;
+  margin-bottom: 26px;
+  display: grid;
+  gap: 6px;
+}
+
+.glass-lab-kicker {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 11.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #ffb020;
+}
+
+.glass-lab-title {
+  margin: 0;
+  font-size: clamp(20px, 2.6vw, 28px);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #f8fafc;
+}
+
+.glass-lab-sub {
+  margin: 0;
+  font-size: 13px;
+  color: #9ca3af;
+}
+
+.glass-stage {
+  position: relative;
+  width: 100%;
+  max-width: 1040px;
+  min-height: 460px;
+  perspective: 1200px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.glass-deck-row {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-style: preserve-3d;
+  pointer-events: none;
+}
+
+.glass-deck-row .glass-doc-slot {
+  flex-shrink: 0;
+}
+
+.glass-deck-row .glass-doc-slot + .glass-doc-slot {
+  margin-left: -28px;
+}
+
+.glass-ambient {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 580px;
+  height: 640px;
+  margin-left: -290px;
+  margin-top: -320px;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 0;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(255, 176, 32, 0.85) 0%,
+    rgba(255, 138, 0, 0.42) 32%,
+    rgba(255, 122, 0, 0.14) 54%,
+    rgba(255, 122, 0, 0) 74%
+  );
+}
+
+.glass-lab-hint {
+  position: relative;
+  z-index: 30;
+  margin-top: 22px;
+  font-size: 12px;
+  color: #71717a;
+  text-align: center;
+}
+
+@media (max-width: 960px) {
+  .glass-lab-header {
+    margin-bottom: 44px;
+  }
+
+  .glass-deck-row {
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  .glass-deck-row .glass-doc-slot + .glass-doc-slot {
+    margin-left: 0;
+  }
+}

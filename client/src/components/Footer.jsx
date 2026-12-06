@@ -1,12 +1,10 @@
 export function Footer() {
   return (
-    <footer className="site-footer">
-      <div className="container site-footer__inner">
-        <span className="site-footer__brand">
-          DuesDesk AI — From scattered documents to structured payment recovery.
-        </span>
-        <span>Phase 1, Step 1: Foundation setup</span>
-      </div>
+    <footer className="app-footer no-print">
+      <span>
+        DuesDesk AI · Integer-paise deterministic calculation · AI-assisted extraction with human review
+      </span>
+      <span>Human verification required · No automated message transmission</span>
     </footer>
   );
 }

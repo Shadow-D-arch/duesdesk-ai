@@ -1,0 +1,436 @@
+/* Shared Interactive Glass Card System (reused by /lab/glass and Evidence Desk)
+   Rules: transform/opacity only, no transition: all, no scale(0), fine-hover + reduced-motion gated */
+
+.glass-doc-slot {
+  --glass-ease: cubic-bezier(0.23, 1, 0.32, 1);
+  position: relative;
+  transform-style: preserve-3d;
+  pointer-events: none;
+}
+
+.glass-doc-float {
+  position: relative;
+  z-index: 1;
+  transform-style: preserve-3d;
+  pointer-events: none;
+}
+
+/* Base Card Surface */
+.glass-doc-card {
+  position: relative;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  pointer-events: auto;
+  overflow: visible;
+  outline: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  color: #f3f6f8;
+  font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+
+  background: rgba(20, 20, 20, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 20px 40px -16px rgba(0, 0, 0, 0.85);
+}
+
+@supports (backdrop-filter: blur(14px)) or (-webkit-backdrop-filter: blur(14px)) {
+  .glass-doc-card--glass-blur {
+    background: linear-gradient(145deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02));
+    backdrop-filter: blur(14px) saturate(140%);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+  }
+}
+
+.glass-doc-card:focus-visible {
+  outline: 2px solid #ffb020;
+  outline-offset: 4px;
+}
+
+/* Deck Variant (/lab/glass canonical sizing) */
+.glass-doc-card--deck {
+  width: 320px;
+  height: 420px;
+  border-radius: 28px;
+  padding: 28px 26px;
+}
+
+.glass-doc-card--deck.glass-doc-card--inactive {
+  filter: blur(1px);
+}
+
+/* Desk Variant (4-node grid inside Evidence Intelligence Desk) */
+.glass-doc-card--desk {
+  width: 100%;
+  min-height: 168px;
+  border-radius: 18px;
+  padding: 15px 16px;
+  gap: 10px;
+}
+
+/* Status Treatments (Desk Mode & General) */
+.glass-doc-card--desk.glass-doc-card--status-ok {
+  background: linear-gradient(145deg, rgba(34, 211, 197, 0.09), rgba(14, 21, 27, 0.84));
+  border-color: rgba(34, 211, 197, 0.3);
+}
+
+.glass-doc-card--desk.glass-doc-card--status-exception {
+  background: linear-gradient(145deg, rgba(255, 176, 32, 0.17), rgba(38, 24, 6, 0.72));
+  border-color: rgba(255, 176, 32, 0.56);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 217, 142, 0.22),
+    0 0 26px -10px rgba(255, 176, 32, 0.35),
+    0 18px 34px -16px rgba(0, 0, 0, 0.88);
+}
+
+/* Missing Ghost Card (no backdrop-filter to preserve performance budget) */
+.glass-doc-card--status-missing {
+  background: rgba(12, 17, 21, 0.44);
+  border: 1.5px dashed rgba(148, 163, 184, 0.42);
+  box-shadow: inset 0 0 24px rgba(15, 23, 42, 0.35);
+  color: #cbd5e1;
+}
+
+.glass-doc-card--status-missing.glass-doc-card--missing-flagged {
+  border-color: rgba(255, 176, 32, 0.56);
+  background: rgba(38, 25, 8, 0.34);
+}
+
+/* Inner Clipped Surface for Spotlight & Ripples */
+.glass-doc-card__clips {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Amber Gradient Border Ring (1.5px mask-composite) + Outer Ambient Bloom */
+.glass-doc-card__amber-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 220ms var(--glass-ease);
+  box-shadow:
+    0 0 36px rgba(255, 150, 0, 0.32),
+    0 0 96px rgba(255, 150, 0, 0.14);
+  z-index: 2;
+}
+
+.glass-doc-card--deck .glass-doc-card__amber-ring {
+  box-shadow:
+    0 0 40px rgba(255, 150, 0, 0.35),
+    0 0 120px rgba(255, 150, 0, 0.15);
+}
+
+.glass-doc-card__amber-ring::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1.5px;
+  border-radius: inherit;
+  background: linear-gradient(145deg, #ffb020 0%, #ff7a00 58%, rgba(255, 176, 32, 0.35) 100%);
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.glass-doc-card--active .glass-doc-card__amber-ring {
+  opacity: 1;
+}
+
+/* 360px Radial-Gradient Amber Cursor Spot */
+.glass-doc-spot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 360px;
+  height: 360px;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  will-change: transform, opacity;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(255, 195, 77, 0.45) 0%,
+    rgba(255, 150, 0, 0.22) 30%,
+    rgba(255, 122, 0, 0.08) 54%,
+    rgba(255, 122, 0, 0) 74%
+  );
+  transition: opacity 250ms var(--glass-ease);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.glass-doc-spot--visible {
+  transition: opacity 150ms var(--glass-ease);
+}
+
+.glass-doc-spot__core {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: rgba(255, 240, 200, 0.92);
+  box-shadow:
+    0 0 18px 6px rgba(255, 190, 64, 0.72),
+    0 0 42px 14px rgba(255, 150, 0, 0.42);
+}
+
+/* Click Concentric Ripple Rings */
+@keyframes glassDocRippleExpand {
+  0% {
+    transform: translate(-50%, -50%) scale(0.2);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.6);
+    opacity: 0;
+  }
+}
+
+.glass-doc-ripple {
+  position: absolute;
+  width: 86px;
+  height: 86px;
+  border-radius: 50%;
+  border: 1.5px solid #ffb020;
+  box-shadow:
+    0 0 14px rgba(255, 176, 32, 0.58),
+    inset 0 0 8px rgba(255, 176, 32, 0.3);
+  pointer-events: none;
+  z-index: 3;
+  animation: glassDocRippleExpand 900ms var(--glass-ease) both;
+}
+
+/* Interior Typography & Icon Box */
+.glass-doc-card__content {
+  position: relative;
+  z-index: 4;
+  display: grid;
+  gap: 14px;
+}
+
+.glass-doc-card--deck .glass-doc-card__content {
+  gap: 18px;
+}
+
+.glass-doc-card--desk .glass-doc-card__content {
+  gap: 9px;
+}
+
+.glass-doc-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.glass-doc-card__icon-box {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #e5e7eb;
+  transition:
+    opacity 220ms var(--glass-ease),
+    transform 220ms var(--glass-ease);
+}
+
+.glass-doc-card--deck .glass-doc-card__icon-box {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+}
+
+.glass-doc-card--desk .glass-doc-card__icon-box {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+
+.glass-doc-card--desk.glass-doc-card--status-ok .glass-doc-card__icon-box {
+  background: rgba(34, 211, 197, 0.14);
+  border-color: rgba(34, 211, 197, 0.36);
+  color: #22d3c5;
+}
+
+.glass-doc-card--desk.glass-doc-card--status-missing .glass-doc-card__icon-box {
+  background: transparent;
+  border: 1px dashed rgba(148, 163, 184, 0.45);
+  color: #94a3b8;
+}
+
+.glass-doc-card--active .glass-doc-card__icon-box,
+.glass-doc-card--status-exception .glass-doc-card__icon-box {
+  background: linear-gradient(145deg, #ffb020, #ff7a00);
+  border-color: rgba(255, 224, 158, 0.65);
+  color: #09090b;
+  box-shadow: 0 8px 20px -6px rgba(255, 150, 0, 0.5);
+}
+
+.glass-doc-card--desk.glass-doc-card--status-ok.glass-doc-card--active .glass-doc-card__icon-box {
+  background: linear-gradient(145deg, #ffb020, #ff7a00);
+  border-color: rgba(255, 224, 158, 0.65);
+  color: #09090b;
+}
+
+.glass-doc-card__head-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+
+.glass-doc-card__meta-tag {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 11px;
+  color: #9ca3af;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.glass-doc-card--active .glass-doc-card__meta-tag,
+.glass-doc-card--status-exception .glass-doc-card__meta-tag {
+  color: #fcd34d;
+}
+
+.glass-doc-card__status-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  border: 1px solid rgba(34, 211, 197, 0.36);
+  background: rgba(34, 211, 197, 0.14);
+  color: #8df3ea;
+}
+
+.glass-doc-card--status-exception .glass-doc-card__status-pill {
+  border-color: rgba(255, 176, 32, 0.58);
+  background: rgba(255, 176, 32, 0.22);
+  color: #ffd98e;
+}
+
+.glass-doc-card--status-missing .glass-doc-card__status-pill {
+  border-color: rgba(148, 163, 184, 0.36);
+  background: rgba(148, 163, 184, 0.12);
+  color: #cbd5e1;
+}
+
+.glass-doc-card__title {
+  margin: 0;
+  font-size: 23px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #f8fafc;
+}
+
+.glass-doc-card--desk .glass-doc-card__title {
+  font-size: 15.5px;
+}
+
+.glass-doc-card__amount {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+}
+
+.glass-doc-card--desk .glass-doc-card__amount {
+  font-size: 18px;
+}
+
+.glass-doc-card--status-missing .glass-doc-card__amount {
+  font-size: 14px;
+  color: #94a3b8;
+}
+
+.glass-doc-card__body {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #a1a1aa;
+}
+
+.glass-doc-card--desk .glass-doc-card__body {
+  font-size: 12px;
+  line-height: 1.42;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.glass-doc-card--active .glass-doc-card__body {
+  color: #d4d4d8;
+}
+
+.glass-doc-card__footer {
+  position: relative;
+  z-index: 4;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: #9ca3af;
+}
+
+.glass-doc-card--desk .glass-doc-card__footer {
+  padding-top: 9px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .glass-doc-card--desk:hover:not(.glass-doc-card--active) {
+    border-color: rgba(255, 255, 255, 0.28);
+  }
+}
+
+@media (max-width: 960px) {
+  .glass-doc-card--deck {
+    width: min(320px, 88vw);
+    height: auto;
+    min-height: 330px;
+  }
+}
+
+.glass-doc-paused .glass-doc-ripple {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glass-doc-card__amber-ring,
+  .glass-doc-spot {
+    transition: opacity 150ms ease;
+  }
+
+  .glass-doc-ripple {
+    animation: none;
+    opacity: 0;
+  }
+}

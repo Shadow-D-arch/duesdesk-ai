@@ -1,0 +1,249 @@
+/* Evidence Desk Canvas, Spatial Investigation Grid & Dynamic SVG Pathway Layer */
+
+.evidence-board {
+  position: relative;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-desk);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 24px 48px -22px rgba(0, 0, 0, 0.85);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.evidence-board__toolbar {
+  position: relative;
+  z-index: 3;
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: rgba(6, 15, 13, 0.86);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.evidence-board__heading-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.evidence-board__title {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.evidence-board__subtitle {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.evidence-board__legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.legend-swatch {
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+}
+
+.legend-swatch--emerald {
+  background: var(--emerald-bright);
+  box-shadow: 0 0 6px rgba(52, 211, 153, 0.7);
+}
+
+.legend-swatch--amber {
+  background: var(--amber-bright);
+  box-shadow: 0 0 6px rgba(251, 191, 36, 0.7);
+}
+
+.legend-swatch--crimson {
+  background: var(--crimson);
+}
+
+.evidence-board__stage {
+  position: relative;
+  min-height: 605px;
+  width: 100%;
+  overflow: hidden;
+}
+
+.evidence-board__backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Dynamic SVG Network Overlay */
+.evidence-connections {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.evidence-connections__pill-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.connection-pill {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(45, 212, 191, 0.45);
+  background: rgba(6, 17, 15, 0.94);
+  color: var(--ink-primary);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 6px 14px -6px rgba(0, 0, 0, 0.85);
+  transition:
+    border-color 0.16s var(--ease-out),
+    background-color 0.16s var(--ease-out),
+    transform 0.16s var(--ease-out);
+}
+
+.connection-pill:hover {
+  border-color: var(--emerald-bright);
+  transform: translate(-50%, -52%);
+}
+
+.connection-pill--discrepancy {
+  border-color: var(--amber-border);
+  background: rgba(34, 21, 6, 0.94);
+  color: var(--amber-bright);
+}
+
+.connection-pill--active {
+  border-color: var(--amber-bright);
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.35), 0 8px 18px -6px rgba(0, 0, 0, 0.9);
+}
+
+.connection-pill--dimmed {
+  opacity: 0.35;
+}
+
+/* Spatial Desktop Layout Slots for the 5 Physical Evidence Documents */
+.evidence-board__canvas {
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  min-height: 605px;
+  pointer-events: none;
+}
+
+.doc-slot {
+  position: absolute;
+  width: clamp(186px, 23%, 236px);
+  pointer-events: auto;
+}
+
+.doc-slot--slot-po {
+  left: 3%;
+  top: 28px;
+}
+
+.doc-slot--slot-invoice {
+  left: 50%;
+  top: 196px;
+  transform: translateX(-50%);
+}
+
+.doc-slot--slot-payment {
+  left: 3%;
+  top: 384px;
+}
+
+.doc-slot--slot-delivery {
+  right: 3%;
+  top: 28px;
+}
+
+.doc-slot--slot-correspondence {
+  right: 3%;
+  top: 384px;
+}
+
+/* Contextual Relationship Callout Banner along bottom of Evidence Desk */
+.evidence-board__banner {
+  position: relative;
+  z-index: 3;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border-subtle);
+  background: rgba(6, 15, 13, 0.9);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+.evidence-board__banner-title {
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.evidence-board__banner--discrepancy .evidence-board__banner-title {
+  color: var(--amber-bright);
+}
+
+@media (max-width: 900px) {
+  .evidence-board__stage {
+    min-height: 0;
+    padding: 14px;
+  }
+
+  .evidence-connections,
+  .evidence-connections__pill-layer {
+    display: none;
+  }
+
+  .evidence-board__canvas {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .doc-slot,
+  .doc-slot--slot-invoice {
+    position: static;
+    width: 100%;
+    transform: none;
+  }
+}
