@@ -1,20 +1,41 @@
-import { WORKSPACE_STAGES } from '@shared/constants/caseStatuses.js';
+import { Check, Lock } from 'lucide-react';
 
-export function StageRail({ activeStage, onSelectStage }) {
+export function StageRail({ stages = [], onSelectStage }) {
   return (
     <nav className="stage-rail" aria-label="Case verification stages">
-      {WORKSPACE_STAGES.map((stage, index) => {
-        const isActive = stage.id === activeStage;
+      {stages.map((stage, index) => {
+        const isActive = stage.active;
+        const isLocked = !stage.unlocked;
+        const isCompleted = stage.completed && !isActive;
+
         return (
           <button
             key={stage.id}
             type="button"
-            className={`stage-step${isActive ? ' stage-step--active' : ''}`}
+            data-stage-step={stage.id}
+            data-stage-locked={isLocked ? 'true' : 'false'}
+            data-stage-completed={stage.completed ? 'true' : 'false'}
+            className={`stage-step${isActive ? ' stage-step--active' : ''}${isCompleted ? ' stage-step--completed' : ''}${isLocked ? ' stage-step--locked' : ''}`}
             aria-current={isActive ? 'step' : undefined}
-            onClick={() => onSelectStage(stage.id)}
+            aria-disabled={isLocked ? 'true' : undefined}
+            disabled={isLocked}
+            title={
+              isLocked
+                ? `Complete earlier steps to unlock ${stage.title}`
+                : stage.title
+            }
+            onClick={() => {
+              if (!isLocked) onSelectStage(stage.id);
+            }}
           >
             <span className="stage-step__num" aria-hidden="true">
-              {index + 1}
+              {isCompleted ? (
+                <Check size={12} strokeWidth={2.5} />
+              ) : isLocked ? (
+                <Lock size={11} />
+              ) : (
+                index + 1
+              )}
             </span>
             <span>
               <span className="stage-step__label">{stage.label}</span>

@@ -132,6 +132,12 @@
   background: var(--dd-danger);
 }
 
+.health-pill--disconnected {
+  border-color: var(--dd-danger-border);
+  background: var(--dd-danger-bg);
+  color: var(--dd-danger-soft);
+}
+
 .health-pill--loading .health-pill__dot {
   background: var(--dd-amber);
 }
@@ -496,6 +502,44 @@
   color: var(--dd-ink-secondary);
 }
 
+.policy-banner--slim {
+  padding: 7px 12px;
+  font-size: 12px;
+}
+
+.policy-banner__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.policy-banner__content {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.policy-banner__dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  border-radius: var(--dd-radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--dd-ink-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.policy-banner__dismiss:hover {
+  border-color: var(--dd-border-strong);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--dd-ink-primary);
+}
+
 .overpayment-banner {
   padding: 10px 13px;
   border-radius: var(--dd-radius-sm);
@@ -541,12 +585,96 @@
 }
 
 .case-card {
+  position: relative;
   border-radius: var(--dd-radius-md);
   border: 1px solid var(--dd-border-glass);
   background: var(--dd-bg-desk);
   padding: 14px 16px;
   display: grid;
   gap: 10px;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.case-card--interactive {
+  cursor: pointer;
+}
+
+.case-card--interactive:hover {
+  border-color: var(--dd-teal-border);
+  background: rgba(16, 23, 29, 0.92);
+}
+
+.case-card__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.overflow-menu-wrap {
+  position: relative;
+}
+
+.overflow-menu-popover {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  min-width: 158px;
+  padding: 4px;
+  border-radius: var(--dd-radius-sm);
+  border: 1px solid var(--dd-border-strong);
+  background: rgba(12, 17, 21, 0.98);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+  z-index: 30;
+  display: grid;
+}
+
+.overflow-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dd-ink-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.overflow-menu-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.overflow-menu-item--danger {
+  color: var(--dd-danger-soft);
+}
+
+.overflow-menu-item--danger:hover {
+  background: var(--dd-danger-bg);
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(4, 6, 9, 0.78);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.modal-dialog {
+  width: 100%;
+  max-width: 440px;
+  background: #0d1318;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
 }
 
 .case-card__top {

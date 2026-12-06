@@ -1,11 +1,16 @@
 import { useMemo, useState } from 'react';
 import { Plus, Sparkles } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
-import { CASE_STATUSES } from '@shared/constants/caseStatuses.js';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { PolicyDisclaimer } from '../components/common/PolicyDisclaimer.jsx';
 import { CaseListTable } from '../components/home/CaseListTable.jsx';
 import { PendingActionsPanel } from '../components/home/PendingActionsPanel.jsx';
 import { useCaseStore } from '../context/CaseStoreContext.jsx';
+import { resolveDevMode } from '../utils/devMode.js';
+import {
+  CASE_FILTER_GROUPS,
+  countCasesByGroup,
+  filterCasesByGroup,
+} from '../utils/workspaceActions.js';
 
 export function HomeCasesPage() {
   const {
@@ -16,13 +21,20 @@ export function HomeCasesPage() {
     loadSyntheticCase,
     exportCaseJson,
   } = useCaseStore();
-  const [statusFilter, setStatusFilter] = useState('All');
+  const [filterGroup, setFilterGroup] = useState('All');
   const navigate = useNavigate();
+  const location = useLocation();
+  const devMode = resolveDevMode(location.search);
 
-  const filteredCases = useMemo(() => {
-    if (statusFilter === 'All') return cases;
-    return cases.filter((c) => c.status === statusFilter);
-  }, [cases, statusFilter]);
+  const filteredCases = useMemo(
+    () => filterCasesByGroup(cases, filterGroup),
+    [cases, filterGroup]
+  );
+
+  async function handleTrySampleCase() {
+    const id = await loadSyntheticCase('B');
+    navigate(`/cases/${id}?stage=reconcile`);
+  }
 
   async function handleLoadSynthetic(key) {
     const id = await loadSyntheticCase(key);
@@ -43,35 +55,51 @@ export function HomeCasesPage() {
           <button
             type="button"
             className="btn btn--compact"
-            onClick={() => handleLoadSynthetic('A')}
+            data-try-sample-case
+            onClick={handleTrySampleCase}
           >
             <Sparkles size={14} aria-hidden="true" />
-            <span>Load synthetic case A</span>
+            <span>Try a sample case</span>
           </button>
-          <button
-            type="button"
-            className="btn btn--amber btn--compact"
-            onClick={() => handleLoadSynthetic('B')}
-          >
-            <Sparkles size={14} aria-hidden="true" />
-            <span>Load synthetic case B</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn--compact"
-            onClick={() => handleLoadSynthetic('C')}
-          >
-            <Sparkles size={14} aria-hidden="true" />
-            <span>Load synthetic case C</span>
-          </button>
-          <Link to="/cases/new" className="btn btn--primary">
+          <Link to="/cases/new" className="btn btn--primary" data-home-new-case>
             <Plus size={15} aria-hidden="true" />
             <span>New Case</span>
           </Link>
         </div>
       </div>
 
-      <PolicyDisclaimer />
+      {devMode && (
+        <div
+          className="btn-group"
+          data-dev-synthetic-bar
+          aria-label="Developer synthetic presets"
+        >
+          <span className="field-hint mono">dev=1:</span>
+          <button
+            type="button"
+            className="btn btn--compact"
+            onClick={() => handleLoadSynthetic('A')}
+          >
+            Load synthetic case A
+          </button>
+          <button
+            type="button"
+            className="btn btn--amber btn--compact"
+            onClick={() => handleLoadSynthetic('B')}
+          >
+            Load synthetic case B
+          </button>
+          <button
+            type="button"
+            className="btn btn--compact"
+            onClick={() => handleLoadSynthetic('C')}
+          >
+            Load synthetic case C
+          </button>
+        </div>
+      )}
+
+      <PolicyDisclaimer compact dismissible />
 
       {migrationWarning && (
         <div className="panel panel--amber" role="alert" style={{ padding: 12 }}>
@@ -80,17 +108,22 @@ export function HomeCasesPage() {
       )}
 
       <div className="btn-group" role="group" aria-label="Filter cases by workflow status">
-        {['All', ...CASE_STATUSES].map((st) => {
-          const isActive = statusFilter === st;
+        {CASE_FILTER_GROUPS.map((grp) => {
+          const isActive = filterGroup === grp.id;
+          const count = countCasesByGroup(cases, grp.id);
           return (
             <button
-              key={st}
+              key={grp.id}
               type="button"
+              data-case-filter={grp.id}
               className={`btn btn--compact${isActive ? ' btn--primary' : ''}`}
               aria-pressed={isActive}
-              onClick={() => setStatusFilter(st)}
+              onClick={() => setFilterGroup(grp.id)}
             >
-              {st}
+              <span>{grp.label}</span>
+              <span className="mono" style={{ opacity: 0.78 }}>
+                ({count})
+              </span>
             </button>
           );
         })}
@@ -105,6 +138,7 @@ export function HomeCasesPage() {
           ) : (
             <CaseListTable
               cases={filteredCases}
+              devMode={devMode}
               onDeleteCase={deleteCase}
               onExportJson={exportCaseJson}
             />

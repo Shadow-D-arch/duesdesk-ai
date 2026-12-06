@@ -787,7 +787,7 @@ export function buildRecoveryReportModel(caseRecord, gateState = getValidationGa
       title: 'Buyer and Supplier Details',
       paragraphs: [
         `Supplier: ${caseRecord.supplierName}`,
-        `Buyer: ${caseRecord.buyerName} (${caseRecord.buyerEmail})`,
+        `Buyer: ${caseRecord.buyerName}${caseRecord.buyerEmail ? ` (${caseRecord.buyerEmail})` : ''}`,
       ],
     },
     {

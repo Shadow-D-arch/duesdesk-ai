@@ -30,6 +30,9 @@ export function TimelineRemindersPanel({
   const [statusVal, setStatusVal] = useState(caseRecord.status);
   const [statusNote, setStatusNote] = useState('');
   const [statusError, setStatusError] = useState('');
+  const [intervalDaysVal, setIntervalDaysVal] = useState(
+    String(caseRecord.reminderIntervalDays || 7)
+  );
 
   const [fuDate, setFuDate] = useState(localToday);
   const [fuChannel, setFuChannel] = useState('email');
@@ -51,6 +54,7 @@ export function TimelineRemindersPanel({
     const fallbackNext = defaultNextFollowUpDate(caseRecord, todayLocalISO());
     setFuNextDate(fallbackNext);
     setNextFollowUpDate(caseRecord.nextFollowUpDate || fallbackNext);
+    setIntervalDaysVal(String(caseRecord.reminderIntervalDays || 7));
   }, [caseRecord.id, caseRecord.nextFollowUpDate, caseRecord.reminderIntervalDays]);
 
   const liveDupMatches = collectPaymentReferenceMatches(caseRecord, payRef);
@@ -144,9 +148,15 @@ export function TimelineRemindersPanel({
 
   function handleApplySuggested() {
     setStatusError('');
+    const parsedInterval = Number.parseInt(intervalDaysVal, 10);
+    const nextInterval =
+      Number.isFinite(parsedInterval) && parsedInterval >= 1 && parsedInterval <= 90
+        ? parsedInterval
+        : caseRecord.reminderIntervalDays || 7;
     onUpdateFollowUpAndStatus({
       status: suggestedStatus,
       nextFollowUpDate: nextFollowUpDate || null,
+      reminderIntervalDays: nextInterval,
       note: `Applied suggested status (${suggestedStatus})`,
       isSuggested: true,
     });
@@ -154,6 +164,11 @@ export function TimelineRemindersPanel({
 
   function handleManualStatusSubmit(e) {
     e.preventDefault();
+    const parsedInterval = Number.parseInt(intervalDaysVal, 10);
+    if (!Number.isFinite(parsedInterval) || parsedInterval < 1 || parsedInterval > 90) {
+      setStatusError('Reminder interval must be an integer between 1 and 90 days.');
+      return;
+    }
     if (statusVal !== caseRecord.status && !statusNote.trim()) {
       setStatusError('Add a brief note explaining this manual status change.');
       return;
@@ -162,6 +177,7 @@ export function TimelineRemindersPanel({
     onUpdateFollowUpAndStatus({
       status: statusVal,
       nextFollowUpDate: nextFollowUpDate || null,
+      reminderIntervalDays: parsedInterval,
       note: statusNote.trim(),
       isSuggested: false,
     });
@@ -391,7 +407,7 @@ export function TimelineRemindersPanel({
         </div>
 
         <form onSubmit={handleManualStatusSubmit} style={{ display: 'grid', gap: 10 }}>
-          <div className="form-grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <div className="form-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))', gap: 10 }}>
             <div className="field-group">
               <label className="field-label" htmlFor="case-status-select">
                 Manual Status Change
@@ -423,6 +439,25 @@ export function TimelineRemindersPanel({
                 className="field-input mono"
                 value={nextFollowUpDate}
                 onChange={(e) => setNextFollowUpDate(e.target.value)}
+              />
+            </div>
+
+            <div className="field-group">
+              <label className="field-label" htmlFor="case-reminder-interval">
+                Reminder Interval (Days)
+              </label>
+              <input
+                id="case-reminder-interval"
+                data-reminder-interval-input
+                type="number"
+                min="1"
+                max="90"
+                className="field-input mono"
+                value={intervalDaysVal}
+                onChange={(e) => {
+                  setIntervalDaysVal(e.target.value);
+                  setStatusError('');
+                }}
               />
             </div>
           </div>

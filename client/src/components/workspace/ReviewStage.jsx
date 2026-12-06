@@ -1,16 +1,17 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Copy,
   Download,
   ExternalLink,
   FileDown,
-  Printer,
   RefreshCw,
 } from 'lucide-react';
 import { getValidationGateState } from '../../utils/extractionStatus.js';
-import { formatTimestampLocal } from '../../utils/localDate.js';
+import { formatTimestampLocal, todayLocalISO } from '../../utils/localDate.js';
 import {
   buildGuidanceViewModel,
   buildPrintableReportHtml,
@@ -27,6 +28,7 @@ export function ReviewStage({
   caseRecord,
   paymentCountUpNonce = 0,
   prefersReduced = false,
+  stageHeadingRef = null,
   fetchingGuidance = false,
   guidanceProgress = null,
   onUpdateRegistrationStatus,
@@ -42,6 +44,18 @@ export function ReviewStage({
   const [copiedNotice, setCopiedNotice] = useState(false);
   const [approvePulse, setApprovePulse] = useState(false);
   const [confirmRegenOpen, setConfirmRegenOpen] = useState(false);
+
+  const hasOverdueFollowUp = Boolean(
+    caseRecord.nextFollowUpDate &&
+      caseRecord.nextFollowUpDate < todayLocalISO() &&
+      caseRecord.status !== 'Paid' &&
+      caseRecord.status !== 'Closed'
+  );
+  const [trackingOpen, setTrackingOpen] = useState(hasOverdueFollowUp);
+
+  useEffect(() => {
+    setTrackingOpen(hasOverdueFollowUp);
+  }, [caseRecord.id]);
 
   const amountOptions = getReminderAmountOptions(caseRecord);
   const selectedOption = amountOptions.find(
@@ -111,41 +125,36 @@ export function ReviewStage({
         prefersReduced={prefersReduced}
       />
 
-      <div className="review-grid">
-        <div style={{ display: 'grid', gap: 16 }}>
-          <section className="panel print-report" aria-labelledby="recovery-report-heading">
-            <div className="panel__head">
-              <div>
-                <h2 className="panel__title" id="recovery-report-heading">
-                  5. Structured 10-Section Recovery Report
-                </h2>
-                <p className="panel__sub">
-                  Generated deterministically from confirmed case data &amp; integer-paise engines.
-                </p>
-              </div>
-              <div className="btn-group no-print">
-                <button
-                  type="button"
-                  className="btn btn--compact"
-                  onClick={handleDownloadPrintableHtml}
-                >
-                  <FileDown size={14} aria-hidden="true" />
-                  <span>Export HTML</span>
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--primary btn--compact"
-                  data-print-report
-                  onClick={() => window.print()}
-                >
-                  <Printer size={14} aria-hidden="true" />
-                  <span>Print / Save as PDF</span>
-                </button>
-              </div>
+      <div className="review-focus-stack">
+        <section className="panel print-report" aria-labelledby="recovery-report-heading">
+          <div className="panel__head">
+            <div>
+              <h2
+                className="panel__title"
+                id="recovery-report-heading"
+                ref={stageHeadingRef}
+                tabIndex={-1}
+              >
+                5. Structured 10-Section Recovery Report
+              </h2>
+              <p className="panel__sub">
+                Generated deterministically from confirmed case data &amp; integer-paise engines.
+              </p>
             </div>
+            <div className="btn-group no-print">
+              <button
+                type="button"
+                className="btn btn--compact"
+                onClick={handleDownloadPrintableHtml}
+              >
+                <FileDown size={14} aria-hidden="true" />
+                <span>Export HTML</span>
+              </button>
+            </div>
+          </div>
 
-            <RecoveryReportView caseRecord={caseRecord} />
-          </section>
+          <RecoveryReportView caseRecord={caseRecord} />
+        </section>
 
           <div
             className="recon-check-card no-print"
@@ -518,14 +527,51 @@ export function ReviewStage({
               </button>
             </div>
           </section>
-        </div>
 
-        <TimelineRemindersPanel
-          caseRecord={caseRecord}
-          onRecordPayment={onRecordPayment}
-          onRecordFollowUp={onRecordFollowUp}
-          onUpdateFollowUpAndStatus={onUpdateFollowUpAndStatus}
-        />
+        <section
+          className="panel no-print"
+          aria-label="Payment, follow-up, status, and timeline tracking"
+          data-tracking-accordion
+        >
+          <button
+            type="button"
+            className="tracking-accordion__trigger"
+            data-tracking-toggle
+            aria-expanded={trackingOpen}
+            aria-controls="review-tracking-body"
+            onClick={() => setTrackingOpen((v) => !v)}
+          >
+            <span className="tracking-accordion__label">
+              {trackingOpen ? (
+                <ChevronDown size={16} aria-hidden="true" />
+              ) : (
+                <ChevronRight size={16} aria-hidden="true" />
+              )}
+              <span>Tracking</span>
+              {hasOverdueFollowUp && (
+                <span className="status-chip status-chip--review">
+                  Overdue follow-up
+                </span>
+              )}
+            </span>
+            <span className="field-hint mono">
+              {(caseRecord.payments || []).length} payment(s) ·{' '}
+              {(caseRecord.followUps || []).length} follow-up(s) ·{' '}
+              {(caseRecord.timeline || []).length} events
+            </span>
+          </button>
+
+          {trackingOpen && (
+            <div id="review-tracking-body" data-tracking-body>
+              <TimelineRemindersPanel
+                caseRecord={caseRecord}
+                onRecordPayment={onRecordPayment}
+                onRecordFollowUp={onRecordFollowUp}
+                onUpdateFollowUpAndStatus={onUpdateFollowUpAndStatus}
+              />
+            </div>
+          )}
+        </section>
       </div>
     </div>
   );

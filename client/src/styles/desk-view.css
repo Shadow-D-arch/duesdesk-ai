@@ -49,6 +49,66 @@
   color: var(--dd-ink-primary);
 }
 
+.desk-stage-shell--sidebar {
+  padding: 12px 14px;
+  gap: 10px;
+}
+
+.desk-col-center--compact {
+  padding: 12px 12px 10px;
+}
+
+.desk-col-center--compact .desk-nodes-grid {
+  gap: 24px 26px;
+}
+
+.desk-inspector-inline {
+  border-color: var(--dd-teal-border);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.42);
+}
+
+.desk-insights-accordion {
+  position: relative;
+  z-index: 2;
+  border-radius: var(--dd-radius-md);
+  border: 1px solid var(--dd-border-glass);
+  background: rgba(10, 14, 18, 0.86);
+  padding: 8px 11px;
+  display: grid;
+  gap: 10px;
+}
+
+.desk-insights-trigger {
+  width: 100%;
+  border: 0;
+  padding: 2px 0;
+  background: transparent;
+  color: var(--dd-ink-primary);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.desk-insights-trigger__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--dd-teal);
+}
+
+.desk-insights-body {
+  display: grid;
+  gap: 10px;
+}
+
 /* 3-Column Evidence Desk Layout */
 .desk-main-layout {
   position: relative;

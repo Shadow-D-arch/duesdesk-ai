@@ -5,13 +5,9 @@ import { CreateCaseInputSchema } from '../../schemas/index.js';
 export function CreateCaseForm({ onSubmit, onCancel }) {
   const [form, setForm] = useState({
     buyerName: '',
-    buyerEmail: '',
     supplierName: '',
     invoiceRef: '',
     invoiceAmountRupees: '',
-    invoiceDate: '',
-    dueDate: '',
-    reminderIntervalDays: '7',
   });
   const [errors, setErrors] = useState({});
 
@@ -27,17 +23,16 @@ export function CreateCaseForm({ onSubmit, onCancel }) {
   async function handleSubmit(e) {
     e.preventDefault();
     const amountPaise = parseRupeesToPaise(form.invoiceAmountRupees);
-    const intervalNum = Number.parseInt(form.reminderIntervalDays, 10);
 
     const parsed = CreateCaseInputSchema.safeParse({
       buyerName: form.buyerName,
-      buyerEmail: form.buyerEmail,
+      buyerEmail: null,
       supplierName: form.supplierName,
       invoiceRef: form.invoiceRef,
       invoiceAmountPaise: amountPaise ?? -1,
-      invoiceDate: form.invoiceDate || null,
-      dueDate: form.dueDate || null,
-      reminderIntervalDays: Number.isNaN(intervalNum) ? 0 : intervalNum,
+      invoiceDate: null,
+      dueDate: null,
+      reminderIntervalDays: 7,
     });
 
     if (!parsed.success) {
@@ -45,7 +40,8 @@ export function CreateCaseForm({ onSubmit, onCancel }) {
       for (const issue of parsed.error.issues) {
         const key = issue.path[0];
         if (key === 'invoiceAmountPaise') {
-          nextErrors.invoiceAmountRupees = 'Enter a valid positive INR amount (converted deterministically to paise).';
+          nextErrors.invoiceAmountRupees =
+            'Enter a valid positive INR amount (converted deterministically to paise).';
         } else if (key) {
           nextErrors[key] = issue.message;
         }
@@ -61,9 +57,9 @@ export function CreateCaseForm({ onSubmit, onCancel }) {
     <form className="panel" onSubmit={handleSubmit} noValidate>
       <div className="panel__head">
         <div>
-          <h2 className="panel__title">New Recovery Case Metadata</h2>
+          <h2 className="panel__title">New Recovery Case</h2>
           <p className="panel__sub">
-            All inputs validated via Zod. Due date stays blank unless explicitly established from documents.
+            Enter only your four core details. Invoice dates are populated automatically once extracted and verified; reminder cadence defaults to 7 days.
           </p>
         </div>
       </div>
@@ -71,7 +67,7 @@ export function CreateCaseForm({ onSubmit, onCancel }) {
       <div className="form-grid">
         <div className="field-group">
           <label className="field-label" htmlFor="buyerName">
-            Buyer Company Name *
+            Buyer Company *
           </label>
           <input
             id="buyerName"
@@ -85,23 +81,8 @@ export function CreateCaseForm({ onSubmit, onCancel }) {
         </div>
 
         <div className="field-group">
-          <label className="field-label" htmlFor="buyerEmail">
-            Buyer Accounts Email *
-          </label>
-          <input
-            id="buyerEmail"
-            type="email"
-            className="field-input"
-            placeholder="accounts@buyer.example"
-            value={form.buyerEmail}
-            onChange={handleChange('buyerEmail')}
-          />
-          {errors.buyerEmail && <span className="field-error">{errors.buyerEmail}</span>}
-        </div>
-
-        <div className="field-group">
           <label className="field-label" htmlFor="supplierName">
-            Supplier Company Name *
+            Supplier Company *
           </label>
           <input
             id="supplierName"
@@ -116,7 +97,7 @@ export function CreateCaseForm({ onSubmit, onCancel }) {
 
         <div className="field-group">
           <label className="field-label" htmlFor="invoiceRef">
-            Invoice Reference Number *
+            Invoice Ref *
           </label>
           <input
             id="invoiceRef"
@@ -131,7 +112,7 @@ export function CreateCaseForm({ onSubmit, onCancel }) {
 
         <div className="field-group">
           <label className="field-label" htmlFor="invoiceAmountRupees">
-            Claimed Invoice Amount (₹ INR) *
+            Claimed Amount (₹ INR) *
           </label>
           <input
             id="invoiceAmountRupees"
@@ -151,58 +132,11 @@ export function CreateCaseForm({ onSubmit, onCancel }) {
             <span className="field-error">{errors.invoiceAmountRupees}</span>
           )}
         </div>
-
-        <div className="field-group">
-          <label className="field-label" htmlFor="reminderIntervalDays">
-            Reminder Interval (Days) *
-          </label>
-          <input
-            id="reminderIntervalDays"
-            type="number"
-            min="1"
-            max="90"
-            className="field-input mono"
-            value={form.reminderIntervalDays}
-            onChange={handleChange('reminderIntervalDays')}
-          />
-          {errors.reminderIntervalDays && (
-            <span className="field-error">{errors.reminderIntervalDays}</span>
-          )}
-        </div>
-
-        <div className="field-group">
-          <label className="field-label" htmlFor="invoiceDate">
-            Invoice Issue Date (Optional)
-          </label>
-          <input
-            id="invoiceDate"
-            type="date"
-            className="field-input mono"
-            value={form.invoiceDate}
-            onChange={handleChange('invoiceDate')}
-          />
-        </div>
-
-        <div className="field-group">
-          <label className="field-label" htmlFor="dueDate">
-            Due Date (Optional)
-          </label>
-          <input
-            id="dueDate"
-            type="date"
-            className="field-input mono"
-            value={form.dueDate}
-            onChange={handleChange('dueDate')}
-          />
-          <span className="field-hint">
-            Leave blank if unknown; flagged &quot;Needs review&quot; cleanly.
-          </span>
-        </div>
       </div>
 
       <div className="btn-group">
-        <button type="submit" className="btn btn--primary">
-          Create Case in Local Workspace
+        <button type="submit" className="btn btn--primary" data-submit-create-case>
+          Continue to Upload Documents
         </button>
         <button type="button" className="btn" onClick={onCancel}>
           Cancel

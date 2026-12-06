@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { DOCUMENT_TYPES } from '@shared/constants/caseStatuses.js';
+import { buildDeskNodes } from '../components/desk-view/DeskGrid.jsx';
+import { DeskInspectorPanel } from '../components/desk-view/DeskInspectorPanel.jsx';
 import { EvidenceIntelligenceDesk } from '../components/desk-view/EvidenceIntelligenceDesk.jsx';
 import { ExtractValidateStage } from '../components/workspace/ExtractValidateStage.jsx';
 import { ReconcileStage } from '../components/workspace/ReconcileStage.jsx';
 import { ReviewStage } from '../components/workspace/ReviewStage.jsx';
 import { StageRail } from '../components/workspace/StageRail.jsx';
+import { StickyActionBar } from '../components/workspace/StickyActionBar.jsx';
 import { UploadStage } from '../components/workspace/UploadStage.jsx';
 import { WorkspaceHeader } from '../components/workspace/WorkspaceHeader.jsx';
 import { useCaseStore } from '../context/CaseStoreContext.jsx';
@@ -13,7 +16,9 @@ import { createSyntheticCaseB } from '../data/syntheticCases.js';
 import { useReducedMotionAndViewport } from '../hooks/useReducedMotion.js';
 import { api } from '../services/api.js';
 import { fetchOfficialGuidance } from '../services/guidanceService.js';
+import { resolveDevMode } from '../utils/devMode.js';
 import {
+  getValidationGateState,
   isDocumentVerified,
   isNotPresentField,
 } from '../utils/extractionStatus.js';
@@ -25,19 +30,33 @@ import {
   getReminderAmountOptions,
   reconcileDraftOnFinancialChange,
 } from '../utils/recoveryReport.js';
+import {
+  getStageProgressState,
+  getStickyActionBarState,
+  syncDatesFromVerifiedInvoiceFields,
+} from '../utils/workspaceActions.js';
 
 export function CaseWorkspacePage() {
   const { caseId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
-  const { cases, loading, migrationWarning, updateCase, deleteCase, exportCaseJson } = useCaseStore();
+  const { cases, loading, migrationWarning, updateCase, exportCaseJson } = useCaseStore();
   const { prefersReduced, isMobile, shouldDefaultToList } = useReducedMotionAndViewport();
 
+  const devMode = resolveDevMode(location.search);
   const caseRecord = cases.find((c) => c.id === caseId) || null;
 
   const [userViewMode, setUserViewMode] = useState(null);
-  const [selectedDocId, setSelectedDocId] = useState(null);
+  const [inspectedDocId, setInspectedDocId] = useState(null);
   const lastCaseIdRef = useRef(null);
+  const lastStageRef = useRef(null);
+  const lastReconcileTriggerRef = useRef(null);
+  const rightPaneRef = useRef(null);
+  const stageHeadingRef = useRef(null);
+  const firstNeedsReviewRef = useRef(null);
+  const decisionSectionRef = useRef(null);
+
   const [inMemoryFiles, setInMemoryFiles] = useState({});
   const [extracting, setExtracting] = useState(false);
   const [extractError, setExtractError] = useState('');
@@ -47,8 +66,32 @@ export function CaseWorkspacePage() {
   const [paymentCountUpNonce, setPaymentCountUpNonce] = useState(0);
   const [extractionRunNonce, setExtractionRunNonce] = useState(0);
 
-  const viewMode = userViewMode ?? (shouldDefaultToList ? 'list' : 'desk');
+  const viewMode =
+    devMode && userViewMode ? userViewMode : shouldDefaultToList ? 'list' : 'desk';
   const activeStage = caseRecord?.activeStage || 'upload';
+
+  const stages = useMemo(
+    () => (caseRecord ? getStageProgressState(caseRecord) : []),
+    [caseRecord]
+  );
+
+  const stickyAction = useMemo(
+    () =>
+      getStickyActionBarState(caseRecord, {
+        stagedFileCount: Object.keys(inMemoryFiles).length,
+        extracting,
+      }),
+    [caseRecord, inMemoryFiles, extracting]
+  );
+
+  const deskNodes = useMemo(
+    () => (caseRecord ? buildDeskNodes(caseRecord) : []),
+    [caseRecord]
+  );
+  const inspectedNode = useMemo(
+    () => (inspectedDocId ? deskNodes.find((n) => n.id === inspectedDocId) || null : null),
+    [deskNodes, inspectedDocId]
+  );
 
   const requestedStage = searchParams.get('stage');
   useEffect(() => {
@@ -63,23 +106,56 @@ export function CaseWorkspacePage() {
           activeStage: requestedStage,
         }));
       }
-      setSearchParams({}, { replace: true });
+      const cleaned = new URLSearchParams(searchParams);
+      cleaned.delete('stage');
+      setSearchParams(cleaned, { replace: true });
     }
-  }, [caseRecord, requestedStage, updateCase, setSearchParams]);
+  }, [caseRecord, requestedStage, updateCase, searchParams, setSearchParams]);
 
   useEffect(() => {
     if (!caseRecord) return;
-    const switchedCase = lastCaseIdRef.current !== caseRecord.id;
-    lastCaseIdRef.current = caseRecord.id;
-    const isMissingGhost = String(selectedDocId || '').startsWith('missing-');
-    const isRealDoc = caseRecord.documents.some((d) => d.id === selectedDocId);
-
-    if ((switchedCase || (!isRealDoc && !isMissingGhost)) && caseRecord.documents.length > 0) {
-      const flaggedOrFirst =
-        caseRecord.documents.find((d) => !d.verified) || caseRecord.documents[0];
-      setSelectedDocId(flaggedOrFirst.id);
+    if (lastCaseIdRef.current !== caseRecord.id) {
+      lastCaseIdRef.current = caseRecord.id;
+      lastStageRef.current = caseRecord.activeStage || 'upload';
+      lastReconcileTriggerRef.current = null;
+      setInspectedDocId(null);
     }
-  }, [caseRecord, selectedDocId]);
+  }, [caseRecord]);
+
+  useEffect(() => {
+    if (!caseRecord) return;
+    const prevStage = lastStageRef.current;
+    if (prevStage && prevStage !== activeStage) {
+      lastStageRef.current = activeStage;
+      const scrollBehavior = prefersReduced ? 'auto' : 'smooth';
+      if (rightPaneRef.current && rightPaneRef.current.scrollHeight > rightPaneRef.current.clientHeight) {
+        rightPaneRef.current.scrollTo({ top: 0, behavior: scrollBehavior });
+      }
+      requestAnimationFrame(() => {
+        if (stageHeadingRef.current) {
+          stageHeadingRef.current.focus({ preventScroll: true });
+          if (!rightPaneRef.current || rightPaneRef.current.scrollHeight <= rightPaneRef.current.clientHeight) {
+            stageHeadingRef.current.scrollIntoView?.({
+              behavior: scrollBehavior,
+              block: 'start',
+            });
+          }
+        }
+      });
+    } else {
+      lastStageRef.current = activeStage;
+    }
+
+    if (activeStage === 'reconcile') {
+      const reconKey = `${caseRecord.id}:reconcile`;
+      if (lastReconcileTriggerRef.current !== reconKey) {
+        lastReconcileTriggerRef.current = reconKey;
+        setReconcileRunNonce((n) => n + 1);
+      }
+    } else {
+      lastReconcileTriggerRef.current = null;
+    }
+  }, [caseRecord, activeStage, prefersReduced]);
 
   if (loading) {
     return (
@@ -115,6 +191,32 @@ export function CaseWorkspacePage() {
       ...prev,
       activeStage: stageId,
     }));
+  }
+
+  function handleInspectDoc(docId) {
+    setInspectedDocId(docId);
+    const scrollBehavior = prefersReduced ? 'auto' : 'smooth';
+    if (rightPaneRef.current) {
+      rightPaneRef.current.scrollTo({ top: 0, behavior: scrollBehavior });
+    }
+    if (typeof window !== 'undefined' && window.scrollY > 0) {
+      window.scrollTo({ top: 0, behavior: scrollBehavior });
+    }
+  }
+
+  function focusFirstNeedsReview() {
+    requestAnimationFrame(() => {
+      const targetRow = firstNeedsReviewRef.current;
+      if (!targetRow) return;
+      const scrollBehavior = prefersReduced ? 'auto' : 'smooth';
+      targetRow.scrollIntoView?.({ behavior: scrollBehavior, block: 'center' });
+      const actionBtn = targetRow.querySelector('button, input');
+      if (actionBtn) {
+        actionBtn.focus({ preventScroll: true });
+      } else {
+        targetRow.focus({ preventScroll: true });
+      }
+    });
   }
 
   function handleAddFiles(acceptedFiles, { replaceExisting = false } = {}) {
@@ -278,7 +380,6 @@ export function CaseWorkspacePage() {
         let nextPoPaise = prev.poTotalPaise;
         let nextInvPaise = prev.invoiceTotalPaise;
         let nextDelivPaise = prev.deliveryTotalPaise;
-        let nextDueDate = prev.dueDate;
         let nextTerms = prev.paymentTerms;
         const extractedPayments = [];
 
@@ -303,7 +404,6 @@ export function CaseWorkspacePage() {
           if (finalType === 'po' && amtPaise !== null) nextPoPaise = amtPaise;
           if (finalType === 'invoice') {
             if (amtPaise !== null) nextInvPaise = amtPaise;
-            nextDueDate = ext.dueDate ?? null;
             if (ext.paymentTerms) nextTerms = ext.paymentTerms;
           }
           if (finalType === 'challan') {
@@ -321,12 +421,28 @@ export function CaseWorkspacePage() {
             });
           }
 
+          const missingDueRequired =
+            finalType === 'invoice' &&
+            (ext.missingRequiredChecks || []).some((m) => m.key === 'due_date');
+
           for (const f of ext.fields || []) {
-            newFields.push({
-              ...f,
-              docId: doc.id,
-              explicitlyMissing: false,
-            });
+            if (missingDueRequired && f.key === 'due_date' && !f.value) {
+              newFields.push({
+                ...f,
+                docId: doc.id,
+                status: 'needs_review',
+                needsReview: true,
+                confirmed: false,
+                explicitlyMissing: false,
+                reviewReason: 'Due date missing: needs review, never guessed.',
+              });
+            } else {
+              newFields.push({
+                ...f,
+                docId: doc.id,
+                explicitlyMissing: false,
+              });
+            }
           }
 
           return {
@@ -352,22 +468,22 @@ export function CaseWorkspacePage() {
         const combinedFields = [...keptFields, ...newFields];
         const nextPayments =
           extractedPayments.length > 0 ? extractedPayments : prev.payments;
-        const candidateCase = {
+        const candidateWithDates = syncDatesFromVerifiedInvoiceFields({
           ...prev,
           poTotalPaise: nextPoPaise,
           invoiceTotalPaise: nextInvPaise,
           deliveryTotalPaise: nextDelivPaise,
-          dueDate: nextDueDate,
           paymentTerms: nextTerms,
+          documents: updatedDocs,
           extractedFields: combinedFields,
-        };
+        });
         const syncedDocs = updatedDocs.map((doc) => ({
           ...doc,
-          verified: isDocumentVerified(doc, combinedFields, candidateCase),
+          verified: isDocumentVerified(doc, combinedFields, candidateWithDates),
         }));
 
         return {
-          ...candidateCase,
+          ...candidateWithDates,
           documents: syncedDocs,
           payments: nextPayments,
           activeStage: 'extract',
@@ -399,11 +515,12 @@ export function CaseWorkspacePage() {
   }
 
   function syncDocumentsWithFields(draftCase) {
+    const syncedDates = syncDatesFromVerifiedInvoiceFields(draftCase);
     return {
-      ...draftCase,
-      documents: (draftCase.documents || []).map((doc) => ({
+      ...syncedDates,
+      documents: (syncedDates.documents || []).map((doc) => ({
         ...doc,
-        verified: isDocumentVerified(doc, draftCase.extractedFields, draftCase),
+        verified: isDocumentVerified(doc, syncedDates.extractedFields, syncedDates),
       })),
     };
   }
@@ -411,13 +528,10 @@ export function CaseWorkspacePage() {
   function handleUpdateField(fieldId, newVal) {
     updateCase(caseRecord.id, (prev) => {
       const targetField = prev.extractedFields.find((f) => f.id === fieldId);
-      const isDueDateField =
-        targetField?.key === 'due_date' ||
-        targetField?.label?.toLowerCase().includes('due date');
       const isTermsField =
         targetField?.key === 'payment_terms' ||
-        targetField?.label?.toLowerCase().includes('payment') &&
-          targetField?.label?.toLowerCase().includes('term');
+        (targetField?.label?.toLowerCase().includes('payment') &&
+          targetField?.label?.toLowerCase().includes('term'));
       const trimmedVal = typeof newVal === 'string' ? newVal.trim() : newVal;
 
       const nextFields = prev.extractedFields.map((f) => {
@@ -457,7 +571,6 @@ export function CaseWorkspacePage() {
 
       return syncDocumentsWithFields({
         ...prev,
-        ...(isDueDateField ? { dueDate: trimmedVal || null } : {}),
         ...(isTermsField ? { paymentTerms: trimmedVal || null } : {}),
         extractedFields: nextFields,
         timeline: [
@@ -491,7 +604,8 @@ export function CaseWorkspacePage() {
     });
   }
 
-  function handleBulkConfirmVerified() {
+  function handleBulkConfirmAndContinue() {
+    let advancedToReconcile = false;
     updateCase(caseRecord.id, (prev) => {
       let confirmedNow = 0;
       const nextFields = (prev.extractedFields || []).map((f) => {
@@ -509,21 +623,39 @@ export function CaseWorkspacePage() {
         }
         return f;
       });
-      if (confirmedNow === 0) return prev;
-      return syncDocumentsWithFields({
+      const updated = syncDocumentsWithFields({
         ...prev,
         extractedFields: nextFields,
-        timeline: [
-          {
-            id: `tl-${Date.now()}`,
-            timestamp: nowLocalTimestamp(),
-            type: 'confirm',
-            description: `Bulk-confirmed ${confirmedNow} evidence-verified field(s).`,
-          },
-          ...prev.timeline,
-        ],
+        ...(confirmedNow > 0
+          ? {
+              timeline: [
+                {
+                  id: `tl-${Date.now()}`,
+                  timestamp: nowLocalTimestamp(),
+                  type: 'confirm',
+                  description: `Bulk-confirmed ${confirmedNow} evidence-verified field(s).`,
+                },
+                ...prev.timeline,
+              ],
+            }
+          : {}),
       });
+      const nextGate = getValidationGateState(updated);
+      if (!nextGate.blocked) {
+        advancedToReconcile = true;
+        return {
+          ...updated,
+          activeStage: 'reconcile',
+        };
+      }
+      return updated;
     });
+
+    if (advancedToReconcile) {
+      setReconcileRunNonce((n) => n + 1);
+    } else {
+      focusFirstNeedsReview();
+    }
   }
 
   function handleMarkFieldMissing(fieldId) {
@@ -549,6 +681,53 @@ export function CaseWorkspacePage() {
         extractedFields: nextFields,
       });
     });
+  }
+
+  function handleStickyAction(actionState) {
+    switch (actionState?.action) {
+      case 'run_extraction':
+        handleRunExtraction();
+        break;
+      case 'go_to_extract':
+        handleSelectStage('extract');
+        break;
+      case 'go_to_upload':
+        handleSelectStage('upload');
+        break;
+      case 'confirm_verified_and_continue':
+        handleBulkConfirmAndContinue();
+        break;
+      case 'focus_first_needs_review':
+        focusFirstNeedsReview();
+        break;
+      case 'proceed_reconcile':
+        handleSelectStage('reconcile');
+        break;
+      case 'go_to_validate':
+        handleSelectStage('validate');
+        focusFirstNeedsReview();
+        break;
+      case 'scroll_to_decision': {
+        const scrollBehavior = prefersReduced ? 'auto' : 'smooth';
+        const targetEl = decisionSectionRef.current;
+        if (targetEl) {
+          targetEl.scrollIntoView?.({ behavior: scrollBehavior, block: 'start' });
+          const firstBtn = targetEl.querySelector('button:not([disabled])');
+          requestAnimationFrame(() => {
+            (firstBtn || targetEl).focus({ preventScroll: true });
+          });
+        }
+        break;
+      }
+      case 'proceed_review':
+        handleSelectStage('review');
+        break;
+      case 'print_report':
+        window.print();
+        break;
+      default:
+        break;
+    }
   }
 
   function handleSaveDecision(discrepancyId, decision, note) {
@@ -775,13 +954,8 @@ export function CaseWorkspacePage() {
     }));
   }
 
-  async function handleDeleteCurrentCase() {
-    await deleteCase(caseRecord.id);
-    navigate('/');
-  }
-
   return (
-    <main className="page-container" id="main-content">
+    <main className="page-container workspace-main" id="main-content">
       {migrationWarning && (
         <div className="panel panel--amber no-print" role="alert" style={{ padding: 12 }}>
           <strong>Storage Migration Notice:</strong> {migrationWarning}
@@ -790,103 +964,132 @@ export function CaseWorkspacePage() {
 
       <WorkspaceHeader
         caseRecord={caseRecord}
+        devMode={devMode}
         viewMode={viewMode}
         onChangeViewMode={setUserViewMode}
         onExportJson={exportCaseJson}
-        onDeleteCase={handleDeleteCurrentCase}
       />
 
-      <StageRail activeStage={activeStage} onSelectStage={handleSelectStage} />
+      <StageRail stages={stages} onSelectStage={handleSelectStage} />
 
-      {viewMode === 'desk' && (
-        <EvidenceIntelligenceDesk
-          key={caseRecord.id}
-          caseRecord={caseRecord}
-          selectedDocId={selectedDocId}
-          onSelectDoc={(docId) => setSelectedDocId(docId)}
-          onSaveDecision={handleSaveDecision}
-          onGoToValidate={() => handleSelectStage('validate')}
-          reconcileRunNonce={reconcileRunNonce}
-          prefersReduced={prefersReduced}
-          isMobile={isMobile}
-        />
-      )}
+      <div
+        className={`workspace-split${viewMode !== 'desk' ? ' workspace-split--list' : ''}`}
+      >
+        {viewMode === 'desk' && (
+          <div className="workspace-split__left">
+            <EvidenceIntelligenceDesk
+              key={caseRecord.id}
+              caseRecord={caseRecord}
+              selectedDocId={inspectedDocId}
+              onSelectDoc={handleInspectDoc}
+              onSaveDecision={handleSaveDecision}
+              reconcileRunNonce={reconcileRunNonce}
+              prefersReduced={prefersReduced}
+              isMobile={isMobile}
+            />
+          </div>
+        )}
 
-      {activeStage === 'upload' && (
-        <UploadStage
-          caseRecord={caseRecord}
-          inMemoryFiles={inMemoryFiles}
-          extracting={extracting}
-          extractError={extractError}
-          extractionRunNonce={extractionRunNonce}
-          prefersReduced={prefersReduced}
-          onAddFiles={handleAddFiles}
-          onChangeDocType={handleChangeDocType}
-          onRemoveDoc={handleRemoveDoc}
-          onLoadDemoDocs={handleLoadDemoDocs}
-          onUseSyntheticDocs={handleUseSyntheticDocs}
-          onRunExtraction={handleRunExtraction}
-        />
-      )}
+        <div className="workspace-split__right" ref={rightPaneRef}>
+          {inspectedNode && (
+            <DeskInspectorPanel
+              caseRecord={caseRecord}
+              selectedNode={inspectedNode}
+              onClose={() => setInspectedDocId(null)}
+            />
+          )}
 
-      {(activeStage === 'extract' || activeStage === 'validate') && (
-        <ExtractValidateStage
-          stageMode={activeStage}
-          caseRecord={caseRecord}
-          selectedDocId={selectedDocId}
-          onUpdateField={handleUpdateField}
-          onToggleConfirmField={handleToggleConfirmField}
-          onBulkConfirmVerified={handleBulkConfirmVerified}
-          onMarkFieldMissing={handleMarkFieldMissing}
-          onProceedReconcile={() => handleSelectStage('reconcile')}
-        />
-      )}
+          {activeStage === 'upload' && (
+            <UploadStage
+              caseRecord={caseRecord}
+              inMemoryFiles={inMemoryFiles}
+              extracting={extracting}
+              extractError={extractError}
+              extractionRunNonce={extractionRunNonce}
+              prefersReduced={prefersReduced}
+              devMode={devMode}
+              stageHeadingRef={stageHeadingRef}
+              onAddFiles={handleAddFiles}
+              onChangeDocType={handleChangeDocType}
+              onRemoveDoc={handleRemoveDoc}
+              onLoadDemoDocs={handleLoadDemoDocs}
+              onUseSyntheticDocs={handleUseSyntheticDocs}
+            />
+          )}
 
-      {activeStage === 'reconcile' && (
-        <ReconcileStage
-          caseRecord={caseRecord}
-          onSaveDecision={handleSaveDecision}
-          onGoToValidate={() => handleSelectStage('validate')}
-          onProceedReview={() => handleSelectStage('review')}
-        />
-      )}
+          {(activeStage === 'extract' || activeStage === 'validate') && (
+            <ExtractValidateStage
+              stageMode={activeStage}
+              caseRecord={caseRecord}
+              selectedDocId={inspectedDocId}
+              stageHeadingRef={stageHeadingRef}
+              firstNeedsReviewRef={firstNeedsReviewRef}
+              onUpdateField={handleUpdateField}
+              onToggleConfirmField={handleToggleConfirmField}
+              onMarkFieldMissing={handleMarkFieldMissing}
+            />
+          )}
 
-      {activeStage === 'review' && (
-        <ReviewStage
-          caseRecord={caseRecord}
-          paymentCountUpNonce={paymentCountUpNonce}
-          prefersReduced={prefersReduced}
-          fetchingGuidance={fetchingGuidanceCaseId === caseRecord.id}
-          guidanceProgress={
-            fetchingGuidanceCaseId === caseRecord.id ? guidanceProgress : null
-          }
-          onUpdateRegistrationStatus={handleUpdateSupplierRegistrationStatus}
-          onFetchGuidance={handleFetchOfficialGuidance}
-          onSelectReminderAmount={handleSelectReminderAmount}
-          onUpdateDraft={handleUpdateDraftText}
-          onRegenerateDraft={handleRegenerateDraftFromCurrent}
-          onApproveDraft={handleApproveDraft}
-          onRecordPayment={handleRecordPayment}
-          onRecordFollowUp={handleRecordFollowUp}
-          onUpdateFollowUpAndStatus={({ status, nextFollowUpDate, note, isSuggested }) =>
-            updateCase(caseRecord.id, (prev) => ({
-              ...prev,
-              status,
-              statusNote: note || prev.statusNote || '',
-              nextFollowUpDate,
-              timeline: [
-                {
-                  id: `tl-${Date.now()}`,
-                  timestamp: nowLocalTimestamp(),
-                  type: 'status',
-                  description: `${isSuggested ? 'Applied suggested status' : 'Updated status'} to "${status}"${note ? ` (${note})` : ''} (next follow-up: ${nextFollowUpDate || 'Unset'}).`,
-                },
-                ...(prev.timeline || []),
-              ],
-            }))
-          }
-        />
-      )}
+          {activeStage === 'reconcile' && (
+            <ReconcileStage
+              caseRecord={caseRecord}
+              stageHeadingRef={stageHeadingRef}
+              decisionSectionRef={decisionSectionRef}
+              onSaveDecision={handleSaveDecision}
+              onGoToValidate={() => handleSelectStage('validate')}
+            />
+          )}
+
+          {activeStage === 'review' && (
+            <ReviewStage
+              caseRecord={caseRecord}
+              paymentCountUpNonce={paymentCountUpNonce}
+              prefersReduced={prefersReduced}
+              stageHeadingRef={stageHeadingRef}
+              fetchingGuidance={fetchingGuidanceCaseId === caseRecord.id}
+              guidanceProgress={
+                fetchingGuidanceCaseId === caseRecord.id ? guidanceProgress : null
+              }
+              onUpdateRegistrationStatus={handleUpdateSupplierRegistrationStatus}
+              onFetchGuidance={handleFetchOfficialGuidance}
+              onSelectReminderAmount={handleSelectReminderAmount}
+              onUpdateDraft={handleUpdateDraftText}
+              onRegenerateDraft={handleRegenerateDraftFromCurrent}
+              onApproveDraft={handleApproveDraft}
+              onRecordPayment={handleRecordPayment}
+              onRecordFollowUp={handleRecordFollowUp}
+              onUpdateFollowUpAndStatus={({
+                status,
+                nextFollowUpDate,
+                reminderIntervalDays,
+                note,
+                isSuggested,
+              }) =>
+                updateCase(caseRecord.id, (prev) => ({
+                  ...prev,
+                  status,
+                  statusNote: note || prev.statusNote || '',
+                  nextFollowUpDate,
+                  ...(Number.isFinite(Number(reminderIntervalDays))
+                    ? { reminderIntervalDays: Number(reminderIntervalDays) }
+                    : {}),
+                  timeline: [
+                    {
+                      id: `tl-${Date.now()}`,
+                      timestamp: nowLocalTimestamp(),
+                      type: 'status',
+                      description: `${isSuggested ? 'Applied suggested status' : 'Updated status'} to "${status}"${note ? ` (${note})` : ''} (next follow-up: ${nextFollowUpDate || 'Unset'}, cadence: ${reminderIntervalDays ?? prev.reminderIntervalDays}d).`,
+                    },
+                    ...(prev.timeline || []),
+                  ],
+                }))
+              }
+            />
+          )}
+        </div>
+      </div>
+
+      <StickyActionBar actionState={stickyAction} onTrigger={handleStickyAction} />
     </main>
   );
 }

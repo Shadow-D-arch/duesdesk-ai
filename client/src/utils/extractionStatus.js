@@ -64,10 +64,29 @@ export function getFieldStatusMeta(field) {
 export function getValidationGateState(caseRecord) {
   const fields = caseRecord?.extractedFields || [];
   const docs = caseRecord?.documents || [];
-  const presentFields = fields.filter((f) => !isNotPresentField(f));
-  const notPresentFields = fields.filter((f) => isNotPresentField(f));
+  const invoiceDocIds = new Set(
+    docs.filter((d) => d.type === 'invoice').map((d) => d.id)
+  );
+  const isMissingInvoiceDueField = (f) =>
+    Boolean(
+      invoiceDocIds.has(f?.docId) &&
+        (f?.key === 'due_date' || /\bdue[\s_-]?date\b/i.test(f?.label || '')) &&
+        !caseRecord?.dueDate &&
+        !f?.explicitlyMissing &&
+        !f?.confirmed &&
+        isEmptyFieldValue(f?.value)
+    );
 
-  const needsReviewFields = presentFields.filter((f) => isFieldNeedingReview(f));
+  const presentFields = fields.filter(
+    (f) => !isNotPresentField(f) || isMissingInvoiceDueField(f)
+  );
+  const notPresentFields = fields.filter(
+    (f) => isNotPresentField(f) && !isMissingInvoiceDueField(f)
+  );
+
+  const needsReviewFields = presentFields.filter(
+    (f) => isFieldNeedingReview(f) || isMissingInvoiceDueField(f)
+  );
   const awaitingConfirmFields = presentFields.filter(
     (f) => !f.confirmed && !f.explicitlyMissing && !f.needsReview
   );

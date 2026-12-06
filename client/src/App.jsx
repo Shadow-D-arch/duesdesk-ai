@@ -8,11 +8,13 @@ import { CaseWorkspacePage } from './pages/CaseWorkspacePage.jsx';
 import { CreateCasePage } from './pages/CreateCasePage.jsx';
 import { HomeCasesPage } from './pages/HomeCasesPage.jsx';
 import { GlassCardDeck } from './lab/glass/GlassCardDeck.jsx';
+import { resolveDevMode } from './utils/devMode.js';
 
 export default function App() {
   const health = useHealthStatus();
   const [healthDrawerOpen, setHealthDrawerOpen] = useState(false);
   const location = useLocation();
+  const devMode = resolveDevMode(location.search);
 
   return (
     <div className="app-shell">
@@ -30,6 +32,7 @@ export default function App() {
 
       <AppHeader
         health={health}
+        devMode={devMode}
         healthDrawerOpen={healthDrawerOpen}
         onToggleHealthDrawer={() => setHealthDrawerOpen((prev) => !prev)}
       />

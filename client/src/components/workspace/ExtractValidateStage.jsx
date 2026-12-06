@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, Check, CheckCheck, FileWarning, Pencil, Plus } from 'lucide-react';
+import { AlertTriangle, Check, FileWarning, Pencil, Plus } from 'lucide-react';
 import {
   getFieldStatusMeta,
   getValidationGateState,
@@ -11,11 +11,11 @@ export function ExtractValidateStage({
   stageMode,
   caseRecord,
   selectedDocId,
+  stageHeadingRef = null,
+  firstNeedsReviewRef = null,
   onUpdateField,
   onToggleConfirmField,
-  onBulkConfirmVerified,
   onMarkFieldMissing,
-  onProceedReconcile,
 }) {
   const [editingId, setEditingId] = useState(null);
   const [draftVal, setDraftVal] = useState('');
@@ -59,14 +59,7 @@ export function ExtractValidateStage({
       ? '2. Structured Field Extraction & Evidence Citations'
       : '3. Field Validation & Confirmation Gate';
 
-  function handleProceed() {
-    if (gate.blocked) {
-      setGateWarning(gate.gateMessage);
-      return;
-    }
-    setGateWarning('');
-    onProceedReconcile();
-  }
+  const firstNeedsReviewId = gate.needsReviewFields[0]?.id || null;
 
   function handleSaveEdit(fieldId, requireNonEmpty = false) {
     const trimmed = draftVal.trim();
@@ -84,7 +77,12 @@ export function ExtractValidateStage({
       <div className="panel__head">
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <h2 className="panel__title" id="extract-stage-heading">
+            <h2
+              className="panel__title"
+              id="extract-stage-heading"
+              ref={stageHeadingRef}
+              tabIndex={-1}
+            >
               {heading}
             </h2>
             {fields.length > 0 && (
@@ -103,34 +101,8 @@ export function ExtractValidateStage({
             )}
           </div>
           <p className="panel__sub">
-            Verbatim evidence citations show the document page (or &quot;page unknown&quot;). Confirm evidence-verified fields and resolve any Needs-review items before reconciliation.
+            Verbatim evidence citations show the document page (or &quot;page unknown&quot;). Use the action bar below to confirm evidence-verified fields and resolve any Needs-review items.
           </p>
-        </div>
-
-        <div className="btn-group">
-          {onBulkConfirmVerified && (
-            <button
-              type="button"
-              className="btn btn--compact"
-              data-bulk-confirm-verified
-              disabled={gate.awaitingConfirmCount === 0}
-              onClick={() => {
-                onBulkConfirmVerified();
-                setGateWarning('');
-              }}
-            >
-              <CheckCheck size={14} aria-hidden="true" />
-              <span>Confirm all evidence-verified fields</span>
-            </button>
-          )}
-          <button
-            type="button"
-            className="btn btn--primary btn--compact"
-            data-proceed-reconcile
-            onClick={handleProceed}
-          >
-            Proceed to Reconcile
-          </button>
         </div>
       </div>
 
@@ -205,6 +177,8 @@ export function ExtractValidateStage({
                   key={group.docId}
                   group={group}
                   selectedDocId={selectedDocId}
+                  firstNeedsReviewId={firstNeedsReviewId}
+                  firstNeedsReviewRef={firstNeedsReviewRef}
                   editingId={editingId}
                   draftVal={draftVal}
                   onSetEditing={(id, initialVal) => {
@@ -239,6 +213,8 @@ export function ExtractValidateStage({
 function FragmentGroup({
   group,
   selectedDocId,
+  firstNeedsReviewId,
+  firstNeedsReviewRef,
   editingId,
   draftVal,
   onSetEditing,
@@ -257,13 +233,19 @@ function FragmentGroup({
         const isSelectedDoc = selectedDocId && field.docId === selectedDocId;
         const isEditing = editingId === field.id;
         const isMarkedMissing = Boolean(field.explicitlyMissing);
-        const needsFlag = isFieldNeedingReview(field);
+        const isFirstNeedsReview = Boolean(
+          firstNeedsReviewId && field.id === firstNeedsReviewId
+        );
+        const needsFlag = isFieldNeedingReview(field) || isFirstNeedsReview;
         const statusMeta = getFieldStatusMeta(field);
 
         return (
           <tr
             key={field.id}
+            ref={isFirstNeedsReview ? firstNeedsReviewRef : undefined}
+            tabIndex={isFirstNeedsReview ? -1 : undefined}
             data-extract-field={field.id}
+            data-first-needs-review={isFirstNeedsReview ? 'true' : undefined}
             data-field-status={statusMeta.key}
             style={{
               background: isSelectedDoc

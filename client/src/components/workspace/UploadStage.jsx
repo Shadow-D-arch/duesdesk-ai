@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Download, FileUp, Play, Sparkles, Trash2 } from 'lucide-react';
+import { Download, FileUp, Sparkles, Trash2 } from 'lucide-react';
 import { DOCUMENT_TYPES } from '@shared/constants/caseStatuses.js';
 import { formatINR } from '@shared/constants/money.js';
 import { EmeraldDataStream } from '../desk-view/EmeraldDataStream.jsx';
@@ -51,19 +51,18 @@ export function UploadStage({
   extractError = '',
   extractionRunNonce = 0,
   prefersReduced = false,
+  devMode = false,
+  stageHeadingRef = null,
   onAddFiles,
   onChangeDocType,
   onRemoveDoc,
   onLoadDemoDocs,
   onUseSyntheticDocs,
-  onRunExtraction,
 }) {
   const inputRef = useRef(null);
   const [dragging, setDragging] = useState(false);
   const [uploadErrors, setUploadErrors] = useState([]);
   const [selectedUploadType, setSelectedUploadType] = useState('invoice');
-
-  const stagedFileCount = Object.keys(inMemoryFiles || {}).length;
 
   function handleIncomingFileList(fileList) {
     const errors = [];
@@ -109,7 +108,12 @@ export function UploadStage({
 
       <div className="panel__head" style={{ position: 'relative', zIndex: 4 }}>
         <div>
-          <h2 className="panel__title" id="upload-stage-heading">
+          <h2
+            className="panel__title"
+            id="upload-stage-heading"
+            ref={stageHeadingRef}
+            tabIndex={-1}
+          >
             1. Upload &amp; Extract PDF Evidence
           </h2>
           <p className="panel__sub">
@@ -117,37 +121,20 @@ export function UploadStage({
           </p>
         </div>
 
-        <div className="btn-group">
-          <button
-            type="button"
-            className="btn btn--compact"
-            data-load-demo-docs
-            disabled={extracting}
-            onClick={() => onLoadDemoDocs('case-b')}
-          >
-            <Download size={14} aria-hidden="true" />
-            <span>Load demo documents</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn--compact"
-            disabled={extracting}
-            onClick={onUseSyntheticDocs}
-          >
-            <Sparkles size={14} aria-hidden="true" />
-            <span>Use synthetic case</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn--primary btn--compact"
-            data-run-extraction
-            disabled={stagedFileCount === 0 || extracting}
-            onClick={onRunExtraction}
-          >
-            <Play size={14} aria-hidden="true" />
-            <span>{extracting ? 'Extracting…' : 'Extract Documents'}</span>
-          </button>
-        </div>
+        {devMode && (
+          <div className="btn-group">
+            <button
+              type="button"
+              className="btn btn--compact"
+              data-dev-synthetic-docs
+              disabled={extracting}
+              onClick={onUseSyntheticDocs}
+            >
+              <Sparkles size={14} aria-hidden="true" />
+              <span>Use synthetic case</span>
+            </button>
+          </div>
+        )}
       </div>
 
       <div style={{ position: 'relative', zIndex: 4, display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
@@ -202,14 +189,26 @@ export function UploadStage({
             e.target.value = '';
           }}
         />
-        <button
-          type="button"
-          className="btn btn--compact"
-          disabled={extracting}
-          onClick={() => inputRef.current?.click()}
-        >
-          Browse PDFs
-        </button>
+        <div className="btn-group">
+          <button
+            type="button"
+            className="btn btn--compact"
+            disabled={extracting}
+            onClick={() => inputRef.current?.click()}
+          >
+            Browse PDFs
+          </button>
+          <button
+            type="button"
+            className="btn btn--compact"
+            data-load-demo-docs
+            disabled={extracting}
+            onClick={() => onLoadDemoDocs('case-b')}
+          >
+            <Download size={14} aria-hidden="true" />
+            <span>Load demo documents</span>
+          </button>
+        </div>
       </div>
 
       {(uploadErrors.length > 0 || extractError) && (
@@ -229,7 +228,7 @@ export function UploadStage({
         </h3>
         {caseRecord.documents.length === 0 ? (
           <p className="field-hint">
-            No PDFs uploaded yet. Drop PDF files above, click &quot;Load demo documents&quot;, or &quot;Use synthetic case&quot;.
+            No PDFs uploaded yet. Drop PDF files above or click &quot;Load demo documents&quot;.
           </p>
         ) : (
           <ul className="doc-grid-list">

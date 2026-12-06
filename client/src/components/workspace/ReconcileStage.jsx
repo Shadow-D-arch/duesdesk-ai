@@ -2,13 +2,13 @@ import { useState } from 'react';
 import { formatINR } from '@shared/constants/money.js';
 import { getValidationGateState } from '../../utils/extractionStatus.js';
 import { BalanceSummaryCards } from '../common/BalanceSummaryCards.jsx';
-import { PolicyDisclaimer } from '../common/PolicyDisclaimer.jsx';
 import { EvidenceChecklistPanel } from './EvidenceChecklistPanel.jsx';
 
 export function ReconcileStage({
   caseRecord,
+  stageHeadingRef = null,
+  decisionSectionRef = null,
   onSaveDecision,
-  onProceedReview,
   onGoToValidate,
 }) {
   const { reconciliation, evidence } = caseRecord;
@@ -27,24 +27,21 @@ export function ReconcileStage({
       <section className="panel" aria-labelledby="reconcile-stage-heading">
         <div className="panel__head">
           <div>
-            <h2 className="panel__title" id="reconcile-stage-heading">
+            <h2
+              className="panel__title"
+              id="reconcile-stage-heading"
+              ref={stageHeadingRef}
+              tabIndex={-1}
+            >
               4. Deterministic Reconciliation &amp; Human Review Decisions
             </h2>
             <p className="panel__sub">
               Cross-checks PO vs Invoice, Invoice vs Challan, and Invoice vs Payments using pure integer-paise arithmetic.
             </p>
           </div>
-          <button
-            type="button"
-            className="btn btn--primary btn--compact"
-            onClick={onProceedReview}
-          >
-            Proceed to Report &amp; Review
-          </button>
         </div>
 
         <BalanceSummaryCards financials={reconciliation.financials} />
-        <PolicyDisclaimer />
 
         {reconciliationBlocked && (
           <div className="panel panel--amber" role="alert" style={{ padding: 14 }}>
@@ -93,7 +90,12 @@ export function ReconcileStage({
           })}
         </div>
 
-        <div style={{ display: 'grid', gap: 10 }}>
+        <div
+          style={{ display: 'grid', gap: 10 }}
+          ref={decisionSectionRef}
+          tabIndex={-1}
+          data-reconcile-decisions
+        >
           <h3 className="field-label">
             Flagged Discrepancies ({reconciliation.discrepancies.length})
           </h3>

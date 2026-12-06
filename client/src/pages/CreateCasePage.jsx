@@ -1,6 +1,5 @@
 import { ArrowLeft } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
-import { PolicyDisclaimer } from '../components/common/PolicyDisclaimer.jsx';
 import { CreateCaseForm } from '../components/create-case/CreateCaseForm.jsx';
 import { useCaseStore } from '../context/CaseStoreContext.jsx';
 
@@ -25,12 +24,11 @@ export function CreateCasePage() {
           </div>
           <h1 className="home-hero__title">Create Recovery Case</h1>
           <p className="home-hero__sub">
-            Create a recovery case, then upload your documents. Case data is saved in this browser only.
+            Start a new recovery case and upload your documents. Saved in this browser only.
           </p>
         </div>
       </div>
 
-      <PolicyDisclaimer />
       <CreateCaseForm onSubmit={handleCreate} onCancel={() => navigate('/')} />
     </main>
   );

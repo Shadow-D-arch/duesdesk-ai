@@ -55,13 +55,15 @@ export function CaseStoreProvider({ children }) {
       syntheticTag: null,
       title: `${input.buyerName} · ${input.invoiceRef}`,
       buyerName: input.buyerName,
-      buyerEmail: input.buyerEmail,
+      buyerEmail: input.buyerEmail || null,
       supplierName: input.supplierName,
       invoiceRef: input.invoiceRef,
       invoiceDate: input.invoiceDate || null,
       dueDate: input.dueDate || null,
       paymentTerms: input.dueDate ? 'Due date explicitly provided by supplier' : null,
-      reminderIntervalDays: input.reminderIntervalDays,
+      reminderIntervalDays: Number.isFinite(Number(input.reminderIntervalDays))
+        ? Number(input.reminderIntervalDays)
+        : 7,
       nextFollowUpDate: input.dueDate || null,
       status: 'Draft',
       activeStage: 'upload',

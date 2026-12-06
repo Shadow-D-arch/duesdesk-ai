@@ -1,10 +1,12 @@
 import { AlertTriangle, ArrowUpRight, CalendarClock } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { derivePendingActions } from '../../utils/caseTracking.js';
 import { todayLocalISO } from '../../utils/localDate.js';
+import { deriveConcisePendingActions } from '../../utils/workspaceActions.js';
 
 export function PendingActionsPanel({ cases }) {
-  const actions = derivePendingActions(cases, todayLocalISO());
+  const actions = deriveConcisePendingActions(cases, todayLocalISO(), {
+    maxItems: 4,
+  });
 
   return (
     <aside className="panel panel--amber" aria-labelledby="pending-actions-heading">
@@ -14,7 +16,7 @@ export function PendingActionsPanel({ cases }) {
             Pending Actions
           </h2>
           <p className="panel__sub">
-            Derived from overdue local dates, discrepancies, missing proof &amp; open balances
+            Top priority next step per active case (up to 4)
           </p>
         </div>
         <span className="status-chip status-chip--review">{actions.length} open</span>

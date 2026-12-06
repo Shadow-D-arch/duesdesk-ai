@@ -1,4 +1,4 @@
-import { AlertTriangle, FileCheck2, FileWarning, Quote } from 'lucide-react';
+import { AlertTriangle, FileCheck2, FileWarning, Quote, X } from 'lucide-react';
 import { formatINR } from '@shared/constants/money.js';
 import {
   getFieldStatusMeta,
@@ -24,16 +24,9 @@ function fieldInspectorPriority(field) {
   return 3;
 }
 
-export function DeskInspectorPanel({ caseRecord, selectedNode }) {
+export function DeskInspectorPanel({ caseRecord, selectedNode, onClose }) {
   if (!selectedNode) {
-    return (
-      <aside className="desk-glass-card desk-glass-panel--blur desk-area-right" aria-label="Document evidence inspector">
-        <div className="desk-glass-card__title">Document Inspector</div>
-        <p className="field-hint">
-          Select any glass card on the desk to inspect extracted fields and source citations.
-        </p>
-      </aside>
-    );
+    return null;
   }
 
   const { doc, docType, isMissing, title, missingReason, status } = selectedNode;
@@ -74,25 +67,40 @@ export function DeskInspectorPanel({ caseRecord, selectedNode }) {
 
   return (
     <aside
-      className="desk-glass-card desk-glass-panel--blur desk-area-right"
-      aria-label="Document evidence inspector"
+      className="desk-glass-card desk-glass-panel--blur desk-inspector-inline"
+      aria-label="Selected document inspector"
       data-desk-inspector={selectedNode.id}
     >
       <div className="desk-inspector-head">
-        <span className="desk-glass-card__title">Document Inspector</span>
-        <span
-          className={`status-chip ${
-            isMissing
-              ? missingReason
-                ? 'status-chip--review'
-                : 'status-chip--awaiting'
-              : status === 'exception'
-                ? 'status-chip--review'
-                : 'status-chip--paid'
-          }`}
-        >
-          {isMissing ? 'Missing' : status === 'exception' ? 'Needs review' : 'Verified'}
-        </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span className="desk-glass-card__title">Selected document</span>
+          <span
+            className={`status-chip ${
+              isMissing
+                ? missingReason
+                  ? 'status-chip--review'
+                  : 'status-chip--awaiting'
+                : status === 'exception'
+                  ? 'status-chip--review'
+                  : 'status-chip--paid'
+            }`}
+          >
+            {isMissing ? 'Missing' : status === 'exception' ? 'Needs review' : 'Verified'}
+          </span>
+        </div>
+
+        {onClose && (
+          <button
+            type="button"
+            className="btn btn--compact"
+            data-inspector-close
+            onClick={onClose}
+            aria-label="Close document inspector and return to step"
+          >
+            <X size={13} aria-hidden="true" />
+            <span>Back to step</span>
+          </button>
+        )}
       </div>
 
       {isMissing ? (

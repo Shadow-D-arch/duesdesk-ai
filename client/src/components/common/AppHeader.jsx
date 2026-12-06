@@ -1,20 +1,22 @@
-import { FolderKanban, Plus } from 'lucide-react';
+import { AlertTriangle, FolderKanban, Plus } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
-import { api } from '../../services/api.js';
 import { BrandMark } from '../Icons.jsx';
 import { BackendHealthDrawer } from './BackendHealthDrawer.jsx';
 
 export function AppHeader({
   health,
+  devMode = false,
   healthDrawerOpen,
   onToggleHealthDrawer,
 }) {
-  const apiLabel =
-    health.status === 'connected'
+  const isOffline = health.status === 'disconnected';
+  const showHealthPill = isOffline || devMode;
+
+  const apiLabel = isOffline
+    ? 'Server offline'
+    : health.status === 'connected'
       ? 'API Connected'
-      : health.status === 'loading'
-        ? 'API Checking'
-        : 'API Disconnected';
+      : 'API Checking';
 
   return (
     <header className="app-header">
@@ -26,7 +28,7 @@ export function AppHeader({
           <span>
             <span className="brand-title">DuesDesk AI</span>
             <span className="brand-sub">
-              From scattered documents to structured payment recovery · {api.useMock ? 'Phase 1 Local Store' : 'API Mode'}
+              From scattered documents to structured payment recovery
             </span>
           </span>
         </NavLink>
@@ -53,18 +55,25 @@ export function AppHeader({
           </NavLink>
         </nav>
 
-        <div className="header-tools">
-          <button
-            type="button"
-            className={`health-pill health-pill--${health.status}`}
-            aria-expanded={healthDrawerOpen}
-            aria-controls="backend-health-drawer"
-            onClick={onToggleHealthDrawer}
-          >
-            <span className="health-pill__dot" aria-hidden="true" />
-            <span>{apiLabel}</span>
-          </button>
-        </div>
+        {showHealthPill && (
+          <div className="header-tools">
+            <button
+              type="button"
+              className={`health-pill health-pill--${health.status}`}
+              data-header-health-pill
+              aria-expanded={healthDrawerOpen}
+              aria-controls="backend-health-drawer"
+              onClick={onToggleHealthDrawer}
+            >
+              {isOffline ? (
+                <AlertTriangle size={12} aria-hidden="true" />
+              ) : (
+                <span className="health-pill__dot" aria-hidden="true" />
+              )}
+              <span>{apiLabel}</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {healthDrawerOpen && (

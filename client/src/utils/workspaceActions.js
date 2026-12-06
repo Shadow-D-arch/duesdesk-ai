@@ -1,0 +1,449 @@
+import { WORKSPACE_STAGES } from '@shared/constants/caseStatuses.js';
+import { formatINR } from '@shared/constants/money.js';
+import {
+  getValidationGateState,
+  isEmptyFieldValue,
+  isFieldNeedingReview,
+  isNotPresentField,
+} from './extractionStatus.js';
+import { todayLocalISO } from './localDate.js';
+
+export const CASE_FILTER_GROUPS = [
+  { id: 'All', label: 'All', statuses: null },
+  {
+    id: 'Needs attention',
+    label: 'Needs attention',
+    statuses: ['Follow-up required', 'Under review', 'Awaiting payment'],
+  },
+  {
+    id: 'Open',
+    label: 'Open',
+    statuses: ['Draft', 'Documents uploaded', 'Partially paid'],
+  },
+  {
+    id: 'Done',
+    label: 'Done',
+    statuses: ['Paid', 'Closed'],
+  },
+];
+
+export function filterCasesByGroup(cases = [], groupId = 'All') {
+  const list = Array.isArray(cases) ? cases : [];
+  const group = CASE_FILTER_GROUPS.find((g) => g.id === groupId);
+  if (!group || !group.statuses) return list;
+  const allowed = new Set(group.statuses);
+  return list.filter((item) => allowed.has(item.status));
+}
+
+export function countCasesByGroup(cases = [], groupId = 'All') {
+  return filterCasesByGroup(cases, groupId).length;
+}
+
+export function isDueDateField(field) {
+  if (!field) return false;
+  const key = String(field.key || '').trim().toLowerCase();
+  const label = String(field.label || '').trim().toLowerCase();
+  return key === 'due_date' || /\bdue[\s_-]?date\b/.test(label);
+}
+
+export function isInvoiceDateField(field) {
+  if (!field) return false;
+  const key = String(field.key || '').trim().toLowerCase();
+  const label = String(field.label || '').trim().toLowerCase();
+  return (
+    key === 'invoice_date' ||
+    key === 'issue_date' ||
+    key === 'issued_date' ||
+    /\b(?:invoice|issue|issued)[\s_-]?date\b/.test(label)
+  );
+}
+
+export function isFieldVerifiedOrConfirmed(field) {
+  if (!field || field.explicitlyMissing) return false;
+  if (isNotPresentField(field)) return false;
+  if (isFieldNeedingReview(field)) return false;
+  if (isEmptyFieldValue(field.value)) return false;
+  if (field.confirmed) return true;
+  if (field.status === 'needs_review') return false;
+  return (
+    field.status === 'human_confirmed' ||
+    field.status === 'evidence_verified' ||
+    (field.evidenceStatus !== 'evidence_not_found' &&
+      field.evidenceStatus !== 'unparseable_amount' &&
+      !field.needsReview)
+  );
+}
+
+/**
+ * Amendment 1: Propagates Invoice due date & invoice date onto the case record
+ * strictly from "Evidence verified" or "Human confirmed" INVOICE fields.
+ * Never propagates from Needs-review, not_present, or explicitlyMissing values.
+ */
+export function syncDatesFromVerifiedInvoiceFields(caseRecord) {
+  if (!caseRecord) return caseRecord;
+  const docs = caseRecord.documents || [];
+  const fields = caseRecord.extractedFields || [];
+  const invoiceDocIds = new Set(
+    docs.filter((d) => d.type === 'invoice').map((d) => d.id)
+  );
+  if (invoiceDocIds.size === 0) return caseRecord;
+
+  const invoiceFields = fields.filter((f) => invoiceDocIds.has(f.docId));
+  const dueFields = invoiceFields.filter(isDueDateField);
+  const issueFields = invoiceFields.filter(isInvoiceDateField);
+
+  let nextDueDate = caseRecord.dueDate ?? null;
+  if (dueFields.length > 0) {
+    const qualifyingDue = dueFields.find(isFieldVerifiedOrConfirmed);
+    nextDueDate = qualifyingDue ? String(qualifyingDue.value).trim() : null;
+  }
+
+  let nextInvoiceDate = caseRecord.invoiceDate ?? null;
+  if (issueFields.length > 0) {
+    const qualifyingIssue = issueFields.find(isFieldVerifiedOrConfirmed);
+    nextInvoiceDate = qualifyingIssue ? String(qualifyingIssue.value).trim() : null;
+  } else {
+    const extractedInvoice = docs.find(
+      (d) =>
+        d.type === 'invoice' &&
+        d.extractStatus !== 'error' &&
+        d.extractStatus !== 'unreadable_needs_manual_entry' &&
+        !isEmptyFieldValue(d.issuedDate)
+    );
+    if (extractedInvoice && !nextInvoiceDate) {
+      nextInvoiceDate = String(extractedInvoice.issuedDate).trim();
+    }
+  }
+
+  return {
+    ...caseRecord,
+    dueDate: nextDueDate,
+    invoiceDate: nextInvoiceDate,
+  };
+}
+
+/**
+ * One highest-priority concise pending action per case:
+ * overdue (rank 0) > discrepancy (rank 1) > missing (rank 2) > open balance (rank 3).
+ * Capped at maxItems (4 by default) for Home Pending Actions.
+ */
+export function deriveConcisePendingActions(
+  cases = [],
+  today = todayLocalISO(),
+  { maxItems = 4 } = {}
+) {
+  const candidates = [];
+
+  for (const item of cases || []) {
+    if (!item || item.status === 'Closed' || item.status === 'Paid') continue;
+
+    const invoiceBalance =
+      item.financials?.invoiceBalanceClaimedPaise ?? item.invoiceTotalPaise ?? 0;
+    const totalPaid = item.financials?.totalPaidPaise ?? 0;
+    const discrepancies = item.reconciliation?.discrepancies || [];
+    const pendingDisc = discrepancies.find(
+      (d) => d.decision === 'pending' && (d.variancePaise || 0) > 0
+    );
+    const discVariancePaise =
+      item.financials?.discrepancyUnderReviewPaise || pendingDisc?.variancePaise || 0;
+    const missingCount = item.evidence?.missing?.length || 0;
+    const overdueFollowUp = Boolean(
+      item.nextFollowUpDate && item.nextFollowUpDate < today
+    );
+    const overdueInvoice = Boolean(
+      item.dueDate && item.dueDate < today && invoiceBalance > 0
+    );
+
+    if (overdueFollowUp || overdueInvoice) {
+      const reason = overdueFollowUp
+        ? `Follow-up overdue (${item.nextFollowUpDate})`
+        : `Invoice due ${item.dueDate}`;
+      candidates.push({
+        id: `act-overdue-${item.id}`,
+        caseId: item.id,
+        priority: 0,
+        title: `${item.invoiceRef}: Overdue (${formatINR(invoiceBalance)})`,
+        meta: `${item.buyerName} · ${reason}`,
+        kind: 'followup',
+        targetStage: 'review',
+      });
+      continue;
+    }
+
+    if (pendingDisc || discVariancePaise > 0) {
+      candidates.push({
+        id: `act-disc-${item.id}`,
+        caseId: item.id,
+        priority: 1,
+        title: `${item.invoiceRef}: Decide on ${formatINR(discVariancePaise)} difference`,
+        meta: `${item.buyerName} · Pending human decision`,
+        kind: 'discrepancy',
+        targetStage: 'reconcile',
+      });
+      continue;
+    }
+
+    if (!item.dueDate || missingCount > 0) {
+      candidates.push({
+        id: `act-ev-${item.id}`,
+        caseId: item.id,
+        priority: 2,
+        title: `${item.invoiceRef}: ${!item.dueDate ? 'Missing due date' : 'Missing evidence'}`,
+        meta: `${item.buyerName} · ${missingCount || 1} gap(s) flagged`,
+        kind: 'evidence',
+        targetStage: (item.documents || []).length > 0 ? 'validate' : 'upload',
+      });
+      continue;
+    }
+
+    if (invoiceBalance > 0 || item.nextFollowUpDate) {
+      const prefix = totalPaid > 0 ? 'Partially paid — ' : 'Open balance ';
+      candidates.push({
+        id: `act-open-${item.id}`,
+        caseId: item.id,
+        priority: 3,
+        title: `${item.invoiceRef}: ${prefix}${formatINR(invoiceBalance)}`,
+        meta: `${item.buyerName} · ${
+          item.nextFollowUpDate
+            ? `Follow-up ${item.nextFollowUpDate}`
+            : `Status: ${item.status}`
+        }`,
+        kind: 'followup',
+        targetStage: 'review',
+      });
+    }
+  }
+
+  return candidates
+    .sort((a, b) => a.priority - b.priority)
+    .slice(0, maxItems)
+    .map(({ priority: _priority, ...rest }) => rest);
+}
+
+/**
+ * Pure data-driven stage unlocks & checkmarks computed from caseRecord only
+ * (zero reliance on transient UI/session state so reloads and seed cases work).
+ */
+export function getStageProgressState(caseRecord) {
+  const docs = caseRecord?.documents || [];
+  const fields = caseRecord?.extractedFields || [];
+  const activeStage = caseRecord?.activeStage || 'upload';
+  const gate = getValidationGateState(caseRecord);
+  const discrepancies = caseRecord?.reconciliation?.discrepancies || [];
+  const openDiscrepancies = discrepancies.filter((d) => d.decision === 'pending');
+
+  const hasExtracted =
+    fields.length > 0 ||
+    docs.some(
+      (d) =>
+        d.extractStatus &&
+        d.extractStatus !== 'ready' &&
+        d.extractStatus !== 'uploading'
+    ) ||
+    ['extract', 'validate', 'reconcile', 'review'].includes(activeStage);
+
+  const stagePassedReconcile = ['reconcile', 'review'].includes(activeStage);
+  const hasProgressBeyondValidate =
+    stagePassedReconcile ||
+    Boolean(caseRecord?.draftApproved) ||
+    discrepancies.some((d) => d.decision !== 'pending') ||
+    (caseRecord?.payments || []).length > 0 ||
+    (caseRecord?.followUps || []).length > 0;
+
+  const uploadDone =
+    docs.length > 0 &&
+    (fields.length > 0 ||
+      docs.some((d) => d.extractStatus && d.extractStatus !== 'ready') ||
+      stagePassedReconcile);
+
+  const extractUnlocked = hasExtracted;
+  const extractDone =
+    hasExtracted &&
+    (gate.awaitingConfirmCount === 0 || stagePassedReconcile);
+
+  const validateUnlocked = hasExtracted;
+  const validateDone = hasExtracted && !gate.blocked;
+
+  const reconcileUnlocked =
+    (hasExtracted && !gate.blocked) || hasProgressBeyondValidate;
+  const reconcileDone =
+    reconcileUnlocked &&
+    openDiscrepancies.length === 0 &&
+    !gate.blocked &&
+    (activeStage === 'review' ||
+      discrepancies.some((d) => d.decision !== 'pending') ||
+      Boolean(caseRecord?.draftApproved || caseRecord?.reminderAmountChoice));
+
+  const reviewUnlocked =
+    (reconcileUnlocked && openDiscrepancies.length === 0 && !gate.blocked) ||
+    activeStage === 'review' ||
+    Boolean(caseRecord?.draftApproved) ||
+    (caseRecord?.followUps || []).length > 0;
+
+  const reviewDone =
+    Boolean(caseRecord?.draftApproved) ||
+    caseRecord?.status === 'Paid' ||
+    caseRecord?.status === 'Closed';
+
+  const statusById = {
+    upload: { unlocked: true, completed: uploadDone },
+    extract: { unlocked: extractUnlocked, completed: extractDone },
+    validate: { unlocked: validateUnlocked, completed: validateDone },
+    reconcile: { unlocked: reconcileUnlocked, completed: reconcileDone },
+    review: { unlocked: reviewUnlocked, completed: reviewDone },
+  };
+
+  return WORKSPACE_STAGES.map((stage) => ({
+    ...stage,
+    unlocked: Boolean(statusById[stage.id]?.unlocked),
+    completed: Boolean(statusById[stage.id]?.completed),
+    active: activeStage === stage.id,
+  }));
+}
+
+/**
+ * Pure descriptor for the bottom StickyActionBar.
+ */
+export function getStickyActionBarState(
+  caseRecord,
+  { stagedFileCount = 0, extracting = false } = {}
+) {
+  if (!caseRecord) {
+    return {
+      stageId: 'upload',
+      primaryLabel: 'Extract documents',
+      action: 'noop',
+      disabled: true,
+      helperText: '',
+    };
+  }
+
+  const stageId = caseRecord.activeStage || 'upload';
+  const docs = caseRecord.documents || [];
+  const fields = caseRecord.extractedFields || [];
+  const gate = getValidationGateState(caseRecord);
+
+  if (stageId === 'upload') {
+    const hasExtractedDocs =
+      fields.length > 0 ||
+      docs.some((d) => d.extractStatus && d.extractStatus !== 'ready');
+    if (stagedFileCount === 0 && hasExtractedDocs) {
+      return {
+        stageId,
+        primaryLabel: 'Continue to Extract',
+        action: 'go_to_extract',
+        disabled: false,
+        helperText: `${docs.length} document(s) already extracted.`,
+      };
+    }
+    return {
+      stageId,
+      primaryLabel: extracting ? 'Extracting…' : 'Extract documents',
+      action: 'run_extraction',
+      disabled: stagedFileCount === 0 || extracting,
+      helperText:
+        stagedFileCount === 0
+          ? 'Load demo PDFs or drop PDFs to run extraction.'
+          : `${stagedFileCount} PDF(s) staged in memory and ready for extraction.`,
+    };
+  }
+
+  if (stageId === 'extract' || stageId === 'validate') {
+    if (fields.length === 0) {
+      return {
+        stageId,
+        primaryLabel: 'Go to Upload PDFs',
+        action: 'go_to_upload',
+        disabled: false,
+        helperText: 'Upload and extract PDFs first to populate evidence fields.',
+      };
+    }
+
+    const n = gate.awaitingConfirmCount;
+    const k = gate.needsReviewCount;
+
+    if (n > 0) {
+      return {
+        stageId,
+        primaryLabel: `Confirm ${n} verified field${n === 1 ? '' : 's'} & continue`,
+        action: 'confirm_verified_and_continue',
+        disabled: false,
+        helperText:
+          k > 0
+            ? `Confirms only evidence-verified fields; ${k} Needs-review field(s) remain for manual check.`
+            : 'Confirms all evidence-verified fields and advances to Reconcile.',
+      };
+    }
+
+    if (k > 0) {
+      return {
+        stageId,
+        primaryLabel: `Resolve ${k} field(s) to continue`,
+        action: 'focus_first_needs_review',
+        disabled: false,
+        helperText: 'Jumps directly to the first field needing your review.',
+      };
+    }
+
+    return {
+      stageId,
+      primaryLabel: 'Continue to Reconcile',
+      action: 'proceed_reconcile',
+      disabled: false,
+      helperText: 'All extracted fields verified or explicitly handled.',
+    };
+  }
+
+  if (stageId === 'reconcile') {
+    const pendingDiscs = (caseRecord.reconciliation?.discrepancies || []).filter(
+      (d) => d.decision === 'pending'
+    );
+    const totalPendingVariance = pendingDiscs.reduce(
+      (sum, d) => sum + (d.variancePaise || 0),
+      0
+    );
+
+    if (gate.blocked) {
+      const pendingFieldCount =
+        gate.needsReviewCount + gate.awaitingConfirmCount;
+      return {
+        stageId,
+        primaryLabel: `Resolve ${pendingFieldCount} field(s) to continue`,
+        action: 'go_to_validate',
+        disabled: false,
+        helperText: gate.gateMessage,
+      };
+    }
+
+    if (pendingDiscs.length > 0) {
+      return {
+        stageId,
+        primaryLabel:
+          totalPendingVariance > 0
+            ? `Decide on the ${formatINR(totalPendingVariance)} difference`
+            : 'Review open discrepancy',
+        action: 'scroll_to_decision',
+        disabled: false,
+        helperText: 'Pick Confirm, Dispute, or Ignore to unlock the report stage.',
+      };
+    }
+
+    return {
+      stageId,
+      primaryLabel: 'Continue to report',
+      action: 'proceed_review',
+      disabled: false,
+      helperText: 'All reconciliation checks reviewed.',
+    };
+  }
+
+  return {
+    stageId: 'review',
+    primaryLabel: 'Print / Save as PDF',
+    action: 'print_report',
+    disabled: false,
+    helperText: caseRecord.draftApproved
+      ? 'Reminder draft approved by you (never sent automatically).'
+      : 'Review report, fetch official guidance if needed, or approve your reminder draft.',
+  };
+}

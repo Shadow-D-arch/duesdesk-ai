@@ -303,9 +303,6 @@ export function GlassDocCard({
           className={cardClasses}
           style={prefersReduced ? undefined : { rotateX: springRotateX, rotateY: springRotateY }}
           aria-pressed={selected}
-          onFocus={() => {
-            if (onSelect) onSelect(docId);
-          }}
           onPointerEnter={handlePointerEnter}
           onPointerMove={handlePointerMove}
           onPointerLeave={handlePointerLeave}

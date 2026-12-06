@@ -75,7 +75,13 @@ export function createSchemas(z) {
 
   const CreateCaseInputSchema = z.object({
     buyerName: z.string().trim().min(2, 'Buyer company name is required'),
-    buyerEmail: z.string().trim().email('Valid buyer contact email is required'),
+    buyerEmail: z
+      .string()
+      .trim()
+      .email('Valid buyer contact email is required')
+      .optional()
+      .or(z.literal(''))
+      .nullable(),
     supplierName: z.string().trim().min(2, 'Supplier company name is required'),
     invoiceRef: z.string().trim().min(2, 'Invoice reference is required'),
     invoiceAmountPaise: z
@@ -88,7 +94,9 @@ export function createSchemas(z) {
       .number()
       .int()
       .min(1, 'Reminder interval must be at least 1 day')
-      .max(90, 'Reminder interval cannot exceed 90 days'),
+      .max(90, 'Reminder interval cannot exceed 90 days')
+      .optional()
+      .default(7),
   });
 
   const CaseRecordSchema = z.object({
@@ -96,7 +104,7 @@ export function createSchemas(z) {
     title: z.string().min(1),
     syntheticTag: z.string().nullable().optional(),
     buyerName: z.string().min(1),
-    buyerEmail: z.string().min(1),
+    buyerEmail: z.string().optional().nullable(),
     supplierName: z.string().min(1),
     invoiceRef: z.string().min(1),
     invoiceDate: z.string().nullable(),
