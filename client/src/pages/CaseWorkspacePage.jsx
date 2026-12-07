@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { DOCUMENT_TYPES } from '@shared/constants/caseStatuses.js';
+import {
+  isIrrelevantDocumentRecord,
+  isUncertainDocumentRecord,
+  normalizeDocumentCategory,
+  RELEVANCE_STATUSES,
+} from '@shared/constants/documentRelevance.js';
 import { buildDeskNodes } from '../components/desk-view/DeskGrid.jsx';
 import { DeskInspectorPanel } from '../components/desk-view/DeskInspectorPanel.jsx';
 import { EvidenceIntelligenceDesk } from '../components/desk-view/EvidenceIntelligenceDesk.jsx';
@@ -419,16 +425,31 @@ export function CaseWorkspacePage() {
     const typeMeta = DOCUMENT_TYPES.find((t) => t.id === nextType);
     updateCase(caseRecord.id, (prev) => ({
       ...prev,
-      documents: prev.documents.map((d) =>
-        d.id === docId
-          ? {
-              ...d,
-              type: nextType,
-              userOverrodeType: true,
-              title: typeMeta?.label || d.title,
-            }
-          : d
-      ),
+      documents: prev.documents.map((d) => {
+        if (d.id !== docId) return d;
+        // Irrelevant documents cannot be converted into payment recovery docs via dropdown override.
+        if (isIrrelevantDocumentRecord(d)) return d;
+        const wasUncertain = isUncertainDocumentRecord(d);
+        return {
+          ...d,
+          type: nextType,
+          userOverrodeType: true,
+          title: typeMeta?.label || d.title,
+          ...(wasUncertain
+            ? {
+                relevanceStatus: RELEVANCE_STATUSES.RELEVANT,
+                extractStatus: 'needs_review',
+                documentType: normalizeDocumentCategory(nextType).id,
+                classification: {
+                  ...(d.classification || {}),
+                  document_type: normalizeDocumentCategory(nextType).id,
+                  relevance_status: RELEVANCE_STATUSES.RELEVANT,
+                  reason: `Manually classified as ${typeMeta?.label || nextType} by reviewer; fields require manual confirmation.`,
+                },
+              }
+            : {}),
+        };
+      }),
     }));
   }
 
@@ -525,7 +546,81 @@ export function CaseWorkspacePage() {
             };
           }
 
-          const finalType = doc.userOverrodeType ? doc.type : ext.mappedType || doc.type;
+          if (
+            ext.relevanceStatus === RELEVANCE_STATUSES.IRRELEVANT ||
+            ext.status === 'irrelevant'
+          ) {
+            return {
+              ...doc,
+              type: 'irrelevant',
+              inMemoryOnly: false,
+              relevanceStatus: RELEVANCE_STATUSES.IRRELEVANT,
+              documentType: 'irrelevant_document',
+              classification: ext.classification || null,
+              supportedCategories: ext.supportedCategories || [],
+              code: ext.documentCode || doc.code,
+              title: ext.title || 'Irrelevant Document',
+              issuer: null,
+              issuedDate: null,
+              extractedAmountPaise: null,
+              extractedBuyerName: null,
+              extractedSupplierName: null,
+              extractedInvoiceRef: null,
+              verified: false,
+              extractStatus: 'irrelevant',
+              extractionMode: ext.extractionMode,
+              extractionLabel: ext.extractionLabel,
+              summary: ext.summary || 'Document does not belong to a supported payment recovery category.',
+              evidenceRef: ext.evidenceRef || doc.evidenceRef,
+            };
+          }
+
+          if (
+            ext.relevanceStatus === RELEVANCE_STATUSES.UNCERTAIN ||
+            ext.status === 'uncertain_needs_review' ||
+            ext.status === 'unreadable_needs_manual_entry'
+          ) {
+            for (const f of ext.fields || []) {
+              newFields.push({
+                ...f,
+                docId: doc.id,
+                status: 'needs_review',
+                needsReview: true,
+                confirmed: false,
+                explicitlyMissing: false,
+              });
+            }
+            return {
+              ...doc,
+              type: 'uncertain',
+              inMemoryOnly: false,
+              relevanceStatus: RELEVANCE_STATUSES.UNCERTAIN,
+              documentType: ext.documentType || 'uncertain',
+              classification: ext.classification || null,
+              supportedCategories: ext.supportedCategories || [],
+              code: ext.documentCode || doc.code,
+              title: ext.title || doc.title,
+              issuer: ext.issuer || doc.issuer,
+              issuedDate: ext.issuedDate ?? doc.issuedDate,
+              extractedAmountPaise: null,
+              extractedBuyerName: null,
+              extractedSupplierName: null,
+              extractedInvoiceRef: null,
+              verified: false,
+              extractStatus: ext.status,
+              extractionMode: ext.extractionMode,
+              extractionLabel: ext.extractionLabel,
+              summary: ext.summary || doc.summary,
+              evidenceRef: ext.evidenceRef || doc.evidenceRef,
+            };
+          }
+
+          const finalType =
+            doc.userOverrodeType &&
+            doc.type !== 'irrelevant' &&
+            doc.type !== 'uncertain'
+              ? doc.type
+              : ext.mappedType || doc.type;
           const amtPaise = ext.extractedAmountPaise ?? null;
 
           if (finalType === 'po' && amtPaise !== null) nextPoPaise = amtPaise;
@@ -539,6 +634,7 @@ export function CaseWorkspacePage() {
           if (finalType === 'payment_proof' && amtPaise && amtPaise > 0) {
             extractedPayments.push({
               id: `pay-${doc.id}`,
+              docId: doc.id,
               reference: ext.paymentReference || ext.documentCode || doc.code,
               date: ext.issuedDate || todayLocalISO(),
               channel: 'Extracted Payment Proof',
@@ -576,6 +672,10 @@ export function CaseWorkspacePage() {
             ...doc,
             type: finalType,
             inMemoryOnly: false,
+            relevanceStatus: RELEVANCE_STATUSES.RELEVANT,
+            documentType: ext.documentType || null,
+            classification: ext.classification || null,
+            supportedCategories: ext.supportedCategories || [],
             code: ext.documentCode || doc.code,
             title: ext.title || doc.title,
             issuer: ext.issuer || doc.issuer,
@@ -621,11 +721,18 @@ export function CaseWorkspacePage() {
           verified: isDocumentVerified(doc, combinedFields, candidateWithDates),
         }));
 
+        const allProcessedIrrelevant =
+          stagedDocs.length > 0 &&
+          stagedDocs.every((staged) => {
+            const matched = syncedDocs.find((d) => d.id === staged.id);
+            return isIrrelevantDocumentRecord(matched);
+          });
+
         return {
           ...candidateWithDates,
           documents: syncedDocs,
           payments: nextPayments,
-          activeStage: 'extract',
+          activeStage: allProcessedIrrelevant ? 'upload' : 'extract',
           status: 'Under review',
           timeline: [
             {
@@ -1115,10 +1222,17 @@ export function CaseWorkspacePage() {
     }
   }
 
-  function handleSaveDecision(discrepancyId, decision, note) {
+  async function handleSaveDecision(discrepancyId, decision, note) {
     const ts = nowLocalTimestamp();
-    updateCase(caseRecord.id, (prev) => {
+    return updateCase(caseRecord.id, (prev) => {
+      const existing = (prev.discrepancies || []).find((d) => d.id === discrepancyId);
+      const prevDecision = existing?.decision || 'pending';
       const others = (prev.discrepancies || []).filter((d) => d.id !== discrepancyId);
+      const timelineDescription =
+        prevDecision !== 'pending' && prevDecision !== decision
+          ? `Changed discrepancy "${discrepancyId}" decision from "${prevDecision}" to "${decision}"${note ? ` (${note})` : ''}.`
+          : `Discrepancy "${discrepancyId}" marked "${decision}"${note ? ` (${note})` : ''}.`;
+
       const nextCase = {
         ...prev,
         discrepancies: [...others, { id: discrepancyId, decision, note }],
@@ -1126,8 +1240,8 @@ export function CaseWorkspacePage() {
           {
             id: `tl-${Date.now()}`,
             timestamp: ts,
-            type: 'decision',
-            description: `Discrepancy "${discrepancyId}" marked "${decision}"${note ? ` (${note})` : ''}.`,
+            type: prevDecision !== 'pending' ? 'decision_changed' : 'decision',
+            description: timelineDescription,
           },
           ...prev.timeline,
         ],
@@ -1419,6 +1533,9 @@ export function CaseWorkspacePage() {
               onMarkFieldMissing={handleMarkFieldMissing}
               onUndoMarkMissing={handleUndoMarkMissing}
               onResolveCaseDetails={handleResolveCaseDetails}
+              onChangeDocType={handleChangeDocType}
+              onRemoveDoc={handleRemoveDoc}
+              onGoToUpload={() => handleSelectStage('upload')}
             />
           )}
 

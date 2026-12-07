@@ -1,6 +1,10 @@
-import { useState } from 'react';
-import { MAX_FREE_TEXT_LENGTH, validateFreeText } from '@shared/schemas/inputValidation.js';
+import { useEffect, useState } from 'react';
+import { MAX_FREE_TEXT_LENGTH } from '@shared/schemas/inputValidation.js';
 import { formatINR } from '@shared/constants/money.js';
+import {
+  getDiscrepancyDecisionMeta,
+  submitDiscrepancyDecision,
+} from '../../utils/discrepancyDecision.js';
 import { getValidationGateState } from '../../utils/extractionStatus.js';
 import { BalanceSummaryCards } from '../common/BalanceSummaryCards.jsx';
 import { EvidenceChecklistPanel } from './EvidenceChecklistPanel.jsx';
@@ -15,23 +19,46 @@ export function ReconcileStage({
   const { reconciliation, evidence } = caseRecord;
   const [notes, setNotes] = useState({});
   const [noteErrors, setNoteErrors] = useState({});
+  const [editingDecisions, setEditingDecisions] = useState({});
+  const [savingDecisions, setSavingDecisions] = useState({});
+  const [saveErrors, setSaveErrors] = useState({});
 
   const gate = getValidationGateState(caseRecord);
   const reconciliationBlocked = gate.blocked;
 
-  function handleDecision(disc, decision) {
+  useEffect(() => {
+    setNotes({});
+    setNoteErrors({});
+    setEditingDecisions({});
+    setSavingDecisions({});
+    setSaveErrors({});
+  }, [caseRecord.id]);
+
+  async function handleDecision(disc, decision) {
+    if (savingDecisions[disc.id]) return;
     const rawNote = notes[disc.id] !== undefined ? notes[disc.id] : disc.note || '';
-    const check = validateFreeText(rawNote, {
-      required: decision === 'ignore',
-      maxLength: MAX_FREE_TEXT_LENGTH,
-      label: 'Reviewer note',
-    });
-    if (!check.valid) {
-      setNoteErrors((prev) => ({ ...prev, [disc.id]: check.error }));
-      return;
-    }
     setNoteErrors((prev) => ({ ...prev, [disc.id]: undefined }));
-    onSaveDecision(disc.id, decision, check.value);
+    setSaveErrors((prev) => ({ ...prev, [disc.id]: undefined }));
+    setSavingDecisions((prev) => ({ ...prev, [disc.id]: true }));
+    try {
+      const outcome = await submitDiscrepancyDecision({
+        discrepancyId: disc.id,
+        decision,
+        rawNote,
+        isSaving: false,
+        onSaveDecision,
+      });
+      if (outcome.noteError) {
+        setNoteErrors((prev) => ({ ...prev, [disc.id]: outcome.noteError }));
+      } else if (outcome.saveError) {
+        setSaveErrors((prev) => ({ ...prev, [disc.id]: outcome.saveError }));
+      } else if (outcome.ok) {
+        setEditingDecisions((prev) => ({ ...prev, [disc.id]: false }));
+        setNotes((prev) => ({ ...prev, [disc.id]: outcome.note }));
+      }
+    } finally {
+      setSavingDecisions((prev) => ({ ...prev, [disc.id]: false }));
+    }
   }
 
   return (
@@ -120,9 +147,19 @@ export function ReconcileStage({
             reconciliation.discrepancies.map((disc) => {
               const currentNote =
                 notes[disc.id] !== undefined ? notes[disc.id] : disc.note || '';
+              const decisionMeta = getDiscrepancyDecisionMeta(disc.decision);
+              const isEditing = Boolean(editingDecisions[disc.id]);
+              const isSaving = Boolean(savingDecisions[disc.id]);
+              const showDecisionActions = !decisionMeta.isSaved || isEditing;
 
               return (
-                <div key={disc.id} className="panel panel--amber" style={{ padding: 14 }}>
+                <div
+                  key={disc.id}
+                  className="panel panel--amber"
+                  data-reconcile-disc={disc.id}
+                  data-disc-decision={disc.decision}
+                  style={{ padding: 14 }}
+                >
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                     <div>
                       <strong>{disc.title}</strong>
@@ -142,67 +179,122 @@ export function ReconcileStage({
                     </div>
 
                     <span
-                      className={`status-chip ${
-                        disc.decision === 'pending'
-                          ? 'status-chip--review'
-                          : 'status-chip--uploaded'
-                      }`}
+                      data-disc-status-badge={disc.id}
+                      className={`status-chip ${decisionMeta.chipClass}`}
                     >
-                      Decision: {disc.decision}
+                      {decisionMeta.isSaved ? decisionMeta.badgeLabel : `Decision: ${disc.decision}`}
                     </span>
                   </div>
 
                   <p className="field-hint">{disc.detail}</p>
 
-                  <div className="field-group">
-                    <label htmlFor={`note-${disc.id}`} className="field-label">
-                      Human Reviewer Note
-                    </label>
-                    <input
-                      id={`note-${disc.id}`}
-                      type="text"
-                      maxLength={MAX_FREE_TEXT_LENGTH}
-                      className="field-input"
-                      placeholder="Add explanation for Confirm / Dispute / Ignore (max 500 chars)..."
-                      value={currentNote}
-                      onChange={(e) => {
-                        setNotes((prev) => ({ ...prev, [disc.id]: e.target.value }));
-                        setNoteErrors((prev) => ({ ...prev, [disc.id]: undefined }));
-                      }}
-                    />
-                    {noteErrors[disc.id] && (
-                      <span className="field-error" role="alert">
-                        {noteErrors[disc.id]}
-                      </span>
-                    )}
-                  </div>
+                  {showDecisionActions ? (
+                    <>
+                      <div className="field-group">
+                        <label htmlFor={`note-${disc.id}`} className="field-label">
+                          Human Reviewer Note
+                        </label>
+                        <input
+                          id={`note-${disc.id}`}
+                          type="text"
+                          maxLength={MAX_FREE_TEXT_LENGTH}
+                          className="field-input"
+                          disabled={isSaving}
+                          placeholder="Add explanation for Confirm / Dispute / Ignore (max 500 chars)..."
+                          value={currentNote}
+                          onChange={(e) => {
+                            setNotes((prev) => ({ ...prev, [disc.id]: e.target.value }));
+                            setNoteErrors((prev) => ({ ...prev, [disc.id]: undefined }));
+                          }}
+                        />
+                        {noteErrors[disc.id] && (
+                          <span className="field-error" role="alert">
+                            {noteErrors[disc.id]}
+                          </span>
+                        )}
+                      </div>
 
-                  <div className="btn-group">
-                    <button
-                      type="button"
-                      disabled={reconciliationBlocked}
-                      className={`btn btn--compact${disc.decision === 'confirm' ? ' btn--primary' : ''}`}
-                      onClick={() => handleDecision(disc, 'confirm')}
+                      {saveErrors[disc.id] && (
+                        <div className="field-error" role="alert" data-disc-save-error={disc.id}>
+                          {saveErrors[disc.id]}
+                        </div>
+                      )}
+
+                      <div className="btn-group" data-disc-action-buttons={disc.id}>
+                        <button
+                          type="button"
+                          disabled={reconciliationBlocked || isSaving}
+                          className={`btn btn--compact${disc.decision === 'confirm' ? ' btn--primary' : ''}`}
+                          onClick={() => handleDecision(disc, 'confirm')}
+                        >
+                          {isSaving ? 'Saving…' : 'Confirm Discrepancy'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={reconciliationBlocked || isSaving}
+                          className={`btn btn--compact${disc.decision === 'dispute' ? ' btn--amber' : ''}`}
+                          onClick={() => handleDecision(disc, 'dispute')}
+                        >
+                          {isSaving ? 'Saving…' : 'Dispute Buyer Claim'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={reconciliationBlocked || isSaving}
+                          className={`btn btn--compact${disc.decision === 'ignore' ? ' btn--danger' : ''}`}
+                          onClick={() => handleDecision(disc, 'ignore')}
+                        >
+                          {isSaving ? 'Saving…' : 'Ignore with Note'}
+                        </button>
+                        {isEditing && (
+                          <button
+                            type="button"
+                            disabled={isSaving}
+                            className="btn btn--compact"
+                            onClick={() => {
+                              setEditingDecisions((prev) => ({ ...prev, [disc.id]: false }));
+                              setNoteErrors((prev) => ({ ...prev, [disc.id]: undefined }));
+                              setSaveErrors((prev) => ({ ...prev, [disc.id]: undefined }));
+                              setNotes((prev) => ({ ...prev, [disc.id]: disc.note || '' }));
+                            }}
+                          >
+                            Cancel
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <div
+                      className="recon-check-card"
+                      data-disc-saved-summary={disc.id}
+                      style={{ padding: '10px 12px', gap: 6 }}
                     >
-                      Confirm Discrepancy
-                    </button>
-                    <button
-                      type="button"
-                      disabled={reconciliationBlocked}
-                      className={`btn btn--compact${disc.decision === 'dispute' ? ' btn--amber' : ''}`}
-                      onClick={() => handleDecision(disc, 'dispute')}
-                    >
-                      Dispute Buyer Claim
-                    </button>
-                    <button
-                      type="button"
-                      disabled={reconciliationBlocked}
-                      className={`btn btn--compact${disc.decision === 'ignore' ? ' btn--danger' : ''}`}
-                      onClick={() => handleDecision(disc, 'ignore')}
-                    >
-                      Ignore with Note
-                    </button>
-                  </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <div style={{ fontSize: 13 }}>
+                          <strong>Review decision: {decisionMeta.displayLabel}</strong>
+                          <div className="field-hint">
+                            {disc.note ? (
+                              <>
+                                Reviewer note: <span>{disc.note}</span>
+                              </>
+                            ) : (
+                              'No reviewer note added.'
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn--compact"
+                          data-change-decision={disc.id}
+                          onClick={() => {
+                            setNotes((prev) => ({ ...prev, [disc.id]: disc.note || '' }));
+                            setEditingDecisions((prev) => ({ ...prev, [disc.id]: true }));
+                          }}
+                        >
+                          Change Decision
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })

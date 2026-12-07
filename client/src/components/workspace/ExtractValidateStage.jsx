@@ -8,6 +8,11 @@ import {
   Plus,
   RotateCcw,
 } from 'lucide-react';
+import { DOCUMENT_TYPES } from '@shared/constants/caseStatuses.js';
+import {
+  isIrrelevantDocumentRecord,
+  isUncertainDocumentRecord,
+} from '@shared/constants/documentRelevance.js';
 import { MAX_FREE_TEXT_LENGTH, validateFreeText } from '@shared/schemas/inputValidation.js';
 import {
   canMarkFieldNotInDocument,
@@ -15,6 +20,7 @@ import {
   NOT_IN_DOCUMENT_TOOLTIP,
 } from '../../utils/extractedFieldEdit.js';
 import {
+  getDocumentRelevanceMeta,
   getFieldStatusMeta,
   getValidationGateState,
   isFieldNeedingReview,
@@ -41,6 +47,9 @@ export function ExtractValidateStage({
   onMarkFieldMissing,
   onUndoMarkMissing,
   onResolveCaseDetails,
+  onChangeDocType,
+  onRemoveDoc,
+  onGoToUpload,
 }) {
   const [editingId, setEditingId] = useState(null);
   const [gateWarning, setGateWarning] = useState('');
@@ -409,9 +418,127 @@ export function ExtractValidateStage({
         </div>
       )}
 
+      {(gate.irrelevantCount > 0 || gate.uncertainCount > 0) && (
+        <div style={{ display: 'grid', gap: 10 }} data-extract-relevance-alerts>
+          {gate.irrelevantDocs.map((doc) => {
+            const rel = getDocumentRelevanceMeta(doc);
+            return (
+              <div
+                key={`rel-alert-${doc.id}`}
+                className="panel panel--danger"
+                role="alert"
+                data-doc-relevance="irrelevant"
+                style={{ padding: 13, gap: 8 }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <FileWarning size={16} color="var(--dd-danger-soft)" aria-hidden="true" />
+                    <strong style={{ color: 'var(--dd-danger-soft)' }}>{rel.heading}</strong>
+                    <span className="field-hint mono">({doc.fileName})</span>
+                  </div>
+                  <span className="status-chip status-chip--followup">Excluded from verification</span>
+                </div>
+                <p style={{ margin: 0, fontSize: 13 }}>{rel.message}</p>
+                {rel.reason && <div className="field-hint">{rel.reason}</div>}
+                <div className="field-hint">
+                  <strong>Please upload one of the following:</strong>{' '}
+                  {rel.supportedCategories.join(' · ')}
+                </div>
+                <div className="btn-group">
+                  {onGoToUpload && (
+                    <button
+                      type="button"
+                      className="btn btn--compact"
+                      onClick={onGoToUpload}
+                    >
+                      Upload another document
+                    </button>
+                  )}
+                  {onRemoveDoc && (
+                    <button
+                      type="button"
+                      className="btn btn--danger btn--compact"
+                      onClick={() => onRemoveDoc(doc.id)}
+                    >
+                      Remove rejected file
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+
+          {gate.uncertainDocs.map((doc) => {
+            const rel = getDocumentRelevanceMeta(doc);
+            return (
+              <div
+                key={`rel-uncertain-${doc.id}`}
+                className="panel panel--amber"
+                role="status"
+                data-doc-relevance="uncertain"
+                style={{ padding: 13, gap: 8 }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <AlertTriangle size={16} color="#FFB020" aria-hidden="true" />
+                    <strong style={{ color: 'var(--dd-amber-soft)' }}>{rel.heading}</strong>
+                    <span className="field-hint mono">({doc.fileName})</span>
+                  </div>
+                  <span className="status-chip status-chip--review">Review required</span>
+                </div>
+                <p style={{ margin: 0, fontSize: 13 }}>{rel.message}</p>
+                {rel.reason && <div className="field-hint">{rel.reason}</div>}
+                <div className="btn-group">
+                  {onChangeDocType && (
+                    <select
+                      aria-label={`Assign payment category for ${doc.fileName}`}
+                      className="field-select"
+                      style={{ width: 'auto', minHeight: 30, padding: '2px 8px', fontSize: 12 }}
+                      defaultValue=""
+                      onChange={(e) => {
+                        if (e.target.value) onChangeDocType(doc.id, e.target.value);
+                      }}
+                    >
+                      <option value="" disabled>
+                        Confirm payment-related category...
+                      </option>
+                      {DOCUMENT_TYPES.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {onGoToUpload && (
+                    <button
+                      type="button"
+                      className="btn btn--compact"
+                      onClick={onGoToUpload}
+                    >
+                      Replace document
+                    </button>
+                  )}
+                  {onRemoveDoc && (
+                    <button
+                      type="button"
+                      className="btn btn--danger btn--compact"
+                      onClick={() => onRemoveDoc(doc.id)}
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {fields.length === 0 ? (
         <p className="field-hint">
-          No extracted fields yet. Go to UPLOAD stage to upload PDFs or load demo documents and run extraction.
+          {gate.noRelevantDocsExtracted
+            ? 'No relevant payment recovery fields extracted. Remove rejected documents and upload an Invoice, Purchase Order, Delivery Challan, Payment Proof, or Buyer Correspondence PDF.'
+            : 'No extracted fields yet. Go to UPLOAD stage to upload PDFs or load demo documents and run extraction.'}
         </p>
       ) : (
         <div className="table-wrap">
@@ -487,6 +614,10 @@ function FragmentGroup({
 }) {
   const { doc, presentFields, notPresentFields } = group;
   const docLabel = doc.code || doc.fileName || doc.title || 'Document';
+  const relMeta =
+    doc && !isIrrelevantDocumentRecord(doc) && !isUncertainDocumentRecord(doc)
+      ? getDocumentRelevanceMeta(doc)
+      : null;
 
   return (
     <>
@@ -522,7 +653,10 @@ function FragmentGroup({
           >
             <td data-label="Field">
               <strong>{field.label}</strong>
-              <div className="field-hint">{docLabel}</div>
+              <div className="field-hint">
+                {docLabel}
+                {relMeta ? ` · ${relMeta.categoryLabel}` : ' · UNCERTAIN'}
+              </div>
               {field.evidenceStatus === 'evidence_not_found' && (
                 <div className="field-hint" style={{ color: 'var(--dd-amber-soft)' }}>
                   evidence_not_found (needs review)

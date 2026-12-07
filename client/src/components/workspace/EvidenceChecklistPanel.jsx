@@ -33,8 +33,16 @@ export function EvidenceChecklistPanel({ evidence, caseRecord }) {
             Evidence Completeness Checklist
           </h3>
           <p className="panel__sub">
-            {docSummary.verifiedDocs} verified of {docSummary.totalDocs} attached ·{' '}
+            {docSummary.verifiedDocs} verified of {docSummary.totalDocs} relevant attached ·{' '}
             <span className="mono">{docSummary.verifiedPct}% verified</span>
+            {(evidence.rejected?.length || 0) > 0 && (
+              <>
+                {' · '}
+                <span style={{ color: 'var(--dd-danger-soft)' }}>
+                  {evidence.rejected.length} irrelevant excluded
+                </span>
+              </>
+            )}
           </p>
         </div>
       </div>

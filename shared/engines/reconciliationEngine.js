@@ -1,3 +1,7 @@
+import {
+  isRelevantDocumentRecord,
+  isUncertainDocumentRecord,
+} from '../constants/documentRelevance.js';
 import { calculateCaseFinancials } from './calculationEngine.js';
 
 function getDocByType(documents, type) {
@@ -6,12 +10,19 @@ function getDocByType(documents, type) {
 
 /**
  * Reconciles PO vs Invoice, Invoice vs Delivery Challan, and Invoice vs Payments.
+ * Filters out irrelevant/uncertain documents so unverified uploads never enter financial math.
  * Flags missing due dates / terms cleanly without fabricating dates.
  * Preserves existing human decisions on matching discrepancy IDs.
  */
 export function reconcileCaseDocuments(caseRecord) {
-  const docs = caseRecord.documents || [];
-  const payments = caseRecord.payments || [];
+  const allDocs = caseRecord.documents || [];
+  const docs = allDocs.filter(isRelevantDocumentRecord);
+  const excludedDocIds = new Set(
+    allDocs.filter((d) => !isRelevantDocumentRecord(d)).map((d) => d.id)
+  );
+  const payments = (caseRecord.payments || []).filter(
+    (p) => !p?.docId || !excludedDocIds.has(p.docId)
+  );
   const priorDecisions = new Map(
     (caseRecord.discrepancies || []).map((d) => [d.id, { decision: d.decision, note: d.note || '' }])
   );
@@ -198,13 +209,19 @@ export function reconcileCaseDocuments(caseRecord) {
   const hasNeedsReviewField = (caseRecord.extractedFields || []).some(
     (f) => f.needsReview && !f.confirmed
   );
+  const hasUncertainDoc = allDocs.some(isUncertainDocumentRecord);
 
   let recommendedStatus = caseRecord.status || 'Draft';
   if (caseRecord.status === 'Closed') {
     recommendedStatus = 'Closed';
-  } else if (financials.invoiceBalanceClaimedPaise === 0 && !financials.isOverpaid && !hasOpenDiscrepancy) {
+  } else if (
+    financials.invoiceBalanceClaimedPaise === 0 &&
+    !financials.isOverpaid &&
+    !hasOpenDiscrepancy &&
+    !hasUncertainDoc
+  ) {
     recommendedStatus = 'Paid';
-  } else if (hasOpenDiscrepancy || hasNeedsReviewField) {
+  } else if (hasOpenDiscrepancy || hasNeedsReviewField || hasUncertainDoc) {
     recommendedStatus = 'Under review';
   } else if (financials.totalPaidPaise > 0) {
     recommendedStatus = 'Partially paid';

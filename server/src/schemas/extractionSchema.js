@@ -1,13 +1,20 @@
 import { z } from 'zod';
+import { normalizeDocumentCategory } from '../../../shared/constants/documentRelevance.js';
 
 export const EXTRACTION_DOC_TYPES = [
   'purchase_order',
   'invoice',
   'delivery_challan',
   'payment_proof',
+  'buyer_correspondence',
   'correspondence',
+  'other_payment_document',
+  'irrelevant_document',
+  'uncertain',
   'unknown',
 ];
+
+export const RELEVANCE_STATUS_ENUM = ['relevant', 'irrelevant', 'uncertain'];
 
 export const ModelEvidenceSchema = z.object({
   field: z.string().min(1),
@@ -27,6 +34,10 @@ export const ModelExtractedFieldSchema = z.object({
 
 export const ModelExtractionOutputSchema = z.object({
   documentType: z.enum(EXTRACTION_DOC_TYPES),
+  relevanceStatus: z.enum(RELEVANCE_STATUS_ENUM).optional(),
+  confidenceScore: z.number().min(0).max(1).nullable().optional(),
+  classificationReason: z.string().nullable().optional(),
+  supportingEvidence: z.array(z.string()).nullable().optional(),
   documentCode: z.string().nullable(),
   title: z.string().nullable(),
   issuer: z.string().nullable(),
@@ -37,20 +48,9 @@ export const ModelExtractionOutputSchema = z.object({
   primaryAmountText: z.string().nullable(),
   paymentReference: z.string().nullable(),
   summary: z.string().min(1),
-  fields: z.array(ModelExtractedFieldSchema).min(1),
+  fields: z.array(ModelExtractedFieldSchema).default([]),
 });
 
 export function mapModelTypeToCaseDocType(modelType) {
-  switch (modelType) {
-    case 'purchase_order':
-      return 'po';
-    case 'invoice':
-      return 'invoice';
-    case 'delivery_challan':
-      return 'challan';
-    case 'payment_proof':
-      return 'payment_proof';
-    default:
-      return 'correspondence';
-  }
+  return normalizeDocumentCategory(modelType).caseDocType;
 }

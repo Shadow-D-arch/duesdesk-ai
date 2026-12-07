@@ -1,6 +1,18 @@
 import { useRef, useState } from 'react';
-import { Download, FileUp, Sparkles, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  FileWarning,
+  FileUp,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
 import { DOCUMENT_TYPES } from '@shared/constants/caseStatuses.js';
+import {
+  isIrrelevantDocumentRecord,
+  isUncertainDocumentRecord,
+} from '@shared/constants/documentRelevance.js';
 import { formatINR } from '@shared/constants/money.js';
 import {
   hasPdfHeaderBytes,
@@ -8,6 +20,7 @@ import {
   MAX_PDF_FILES_COUNT,
   sanitizeDisplayFileName,
 } from '@shared/schemas/inputValidation.js';
+import { getDocumentRelevanceMeta } from '../../utils/extractionStatus.js';
 import { EmeraldDataStream } from '../desk-view/EmeraldDataStream.jsx';
 
 async function computeFileHashHex(file) {
@@ -47,6 +60,10 @@ function statusChipForDoc(status) {
       return { cls: 'status-chip--awaiting', label: status };
     case 'extracted':
       return { cls: 'status-chip--paid', label: 'extracted' };
+    case 'irrelevant':
+      return { cls: 'status-chip--followup', label: 'not relevant' };
+    case 'uncertain_needs_review':
+      return { cls: 'status-chip--review', label: 'review required' };
     case 'needs_review':
     case 'unreadable_needs_manual_entry':
       return {
@@ -411,9 +428,21 @@ export function UploadStage({
                       id={`tag-${doc.id}`}
                       className="field-select"
                       style={{ width: 'auto', minHeight: 30, padding: '2px 8px', fontSize: 12 }}
-                      value={doc.type}
+                      value={
+                        isIrrelevantDocumentRecord(doc) || isUncertainDocumentRecord(doc)
+                          ? ''
+                          : doc.type
+                      }
+                      disabled={isIrrelevantDocumentRecord(doc)}
                       onChange={(e) => onChangeDocType(doc.id, e.target.value)}
                     >
+                      {(isIrrelevantDocumentRecord(doc) || isUncertainDocumentRecord(doc)) && (
+                        <option value="" disabled>
+                          {isIrrelevantDocumentRecord(doc)
+                            ? 'Irrelevant (rejected)'
+                            : 'Select category to confirm...'}
+                        </option>
+                      )}
                       {DOCUMENT_TYPES.map((t) => (
                         <option key={t.id} value={t.id}>
                           {t.label}
@@ -436,6 +465,153 @@ export function UploadStage({
           </ul>
         )}
       </div>
+
+      {caseRecord.documents.some(
+        (d) => d.extractStatus && d.extractStatus !== 'ready' && d.extractStatus !== 'uploading'
+      ) && (
+        <div style={{ position: 'relative', zIndex: 4, display: 'grid', gap: 10 }} data-upload-relevance-list>
+          <h3 className="field-label" style={{ marginBottom: 0 }}>
+            Document Relevance Validation
+          </h3>
+          {caseRecord.documents
+            .filter(
+              (d) =>
+                d.extractStatus &&
+                d.extractStatus !== 'ready' &&
+                d.extractStatus !== 'uploading' &&
+                d.extractStatus !== 'error'
+            )
+            .map((doc) => {
+              const rel = getDocumentRelevanceMeta(doc);
+              if (!rel) return null;
+
+              if (rel.status === 'irrelevant') {
+                return (
+                  <div
+                    key={`rel-${doc.id}`}
+                    className="panel panel--danger"
+                    role="alert"
+                    data-doc-relevance="irrelevant"
+                    data-doc-file={doc.fileName}
+                    style={{ padding: 13, gap: 8 }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <FileWarning size={16} color="var(--dd-danger-soft)" aria-hidden="true" />
+                        <strong style={{ fontSize: 13.5, color: 'var(--dd-danger-soft)' }}>
+                          {rel.heading}
+                        </strong>
+                        <span className="field-hint mono">({doc.fileName})</span>
+                      </div>
+                      <span className="status-chip status-chip--followup">Rejected from verification</span>
+                    </div>
+                    <p style={{ margin: 0, fontSize: 13 }}>{rel.message}</p>
+                    {rel.reason && (
+                      <div className="field-hint">{rel.reason}</div>
+                    )}
+                    <div className="field-hint">
+                      <strong>Please upload one of the following:</strong>
+                      <ul style={{ margin: '4px 0 0 18px', padding: 0 }}>
+                        {rel.supportedCategories.map((catLabel) => (
+                          <li key={catLabel}>{catLabel}</li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div className="btn-group">
+                      <button
+                        type="button"
+                        className="btn btn--compact"
+                        data-upload-another-btn={doc.fileName}
+                        onClick={() => {
+                          setUploadExpanded(true);
+                          setTimeout(() => inputRef.current?.click(), 20);
+                        }}
+                      >
+                        <FileUp size={13} aria-hidden="true" />
+                        <span>Upload another document</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--danger btn--compact"
+                        onClick={() => onRemoveDoc(doc.id)}
+                      >
+                        <Trash2 size={13} aria-hidden="true" />
+                        <span>Remove rejected file</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
+
+              if (rel.status === 'uncertain') {
+                return (
+                  <div
+                    key={`rel-${doc.id}`}
+                    className="panel panel--amber"
+                    role="status"
+                    data-doc-relevance="uncertain"
+                    data-doc-file={doc.fileName}
+                    style={{ padding: 13, gap: 8 }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <AlertTriangle size={16} color="#FFB020" aria-hidden="true" />
+                        <strong style={{ fontSize: 13.5, color: 'var(--dd-amber-soft)' }}>
+                          {rel.heading}
+                        </strong>
+                        <span className="field-hint mono">({doc.fileName})</span>
+                      </div>
+                      <span className="status-chip status-chip--review">Manual review</span>
+                    </div>
+                    <p style={{ margin: 0, fontSize: 13 }}>{rel.message}</p>
+                    {rel.reason && <div className="field-hint">{rel.reason}</div>}
+                    <div className="btn-group">
+                      <button
+                        type="button"
+                        className="btn btn--compact"
+                        onClick={() => {
+                          setUploadExpanded(true);
+                          setTimeout(() => inputRef.current?.click(), 20);
+                        }}
+                      >
+                        <FileUp size={13} aria-hidden="true" />
+                        <span>Replace document</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--danger btn--compact"
+                        onClick={() => onRemoveDoc(doc.id)}
+                      >
+                        <Trash2 size={13} aria-hidden="true" />
+                        <span>Remove</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
+
+              return (
+                <div
+                  key={`rel-${doc.id}`}
+                  className="recon-check-card"
+                  data-doc-relevance="relevant"
+                  data-doc-file={doc.fileName}
+                  style={{ padding: '10px 12px', gap: 4 }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <CheckCircle2 size={14} color="var(--dd-emerald)" aria-hidden="true" />
+                      <strong className="mono" style={{ fontSize: 12.5 }}>{rel.heading}</strong>
+                      <span className="field-hint mono">({doc.fileName})</span>
+                    </div>
+                    <span className="status-chip status-chip--paid">{rel.statusLine}</span>
+                  </div>
+                  <div className="field-hint">{rel.message}</div>
+                </div>
+              );
+            })}
+        </div>
+      )}
     </section>
   );
 }

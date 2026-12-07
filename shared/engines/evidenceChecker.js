@@ -1,10 +1,19 @@
+import {
+  isIrrelevantDocumentRecord,
+  isRelevantDocumentRecord,
+  isUncertainDocumentRecord,
+} from '../constants/documentRelevance.js';
+
 /**
  * Deterministic evidence completeness inspector.
- * Classifies case artifacts and fields into:
- * received, missing, conflicting, and needsConfirmation.
+ * Classifies relevant case artifacts and fields into:
+ * received, missing, conflicting, needsConfirmation, plus rejected/uncertain tracking.
  */
 export function checkCaseEvidence(caseRecord, reconciliationResult = null) {
-  const docs = caseRecord.documents || [];
+  const allDocs = caseRecord.documents || [];
+  const docs = allDocs.filter(isRelevantDocumentRecord);
+  const rejected = allDocs.filter(isIrrelevantDocumentRecord);
+  const uncertain = allDocs.filter(isUncertainDocumentRecord);
   const fields = caseRecord.extractedFields || [];
   const discrepancies = reconciliationResult?.discrepancies || caseRecord.discrepancies || [];
 
@@ -66,6 +75,18 @@ export function checkCaseEvidence(caseRecord, reconciliationResult = null) {
     }
   }
 
+  for (const doc of uncertain) {
+    needsConfirmation.push({
+      id: `confirm-doc-uncertain-${doc.id}`,
+      label: `Document review required: ${doc.fileName || doc.title}`,
+      reason:
+        doc.classification?.reason ||
+        doc.summary ||
+        'Could not confidently classify document as payment-related.',
+      evidenceRef: doc.evidenceRef,
+    });
+  }
+
   for (const disc of discrepancies) {
     if (disc.variancePaise > 0) {
       conflicting.push({
@@ -93,14 +114,21 @@ export function checkCaseEvidence(caseRecord, reconciliationResult = null) {
     missing,
     conflicting,
     needsConfirmation,
+    rejected,
+    uncertain,
     counts: {
       verifiedDocs,
       totalDocs: docs.length,
+      rejectedDocs: rejected.length,
+      uncertainDocs: uncertain.length,
       totalExpectedCoreDocs,
       confirmedFields,
       totalFields,
       readinessPct:
-        missing.length === 0 && conflicting.length === 0 && needsConfirmation.length === 0
+        missing.length === 0 &&
+        conflicting.length === 0 &&
+        needsConfirmation.length === 0 &&
+        uncertain.length === 0
           ? 100
           : Math.max(
               15,

@@ -23,6 +23,7 @@ export const DOCUMENT_TYPES = [
   { id: 'challan', label: 'Delivery Challan / POD' },
   { id: 'payment_proof', label: 'Payment Proof' },
   { id: 'correspondence', label: 'Buyer Correspondence' },
+  { id: 'other_payment_document', label: 'Other Payment Document' },
 ];
 
 export const UPLOAD_RULES = {

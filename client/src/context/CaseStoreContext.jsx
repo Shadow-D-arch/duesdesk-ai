@@ -4,6 +4,7 @@ import { reconcileCaseDocuments } from '@shared/engines/reconciliationEngine.js'
 import { api } from '../services/api.js';
 import { nowLocalTimestamp, todayLocalISO } from '../utils/localDate.js';
 import { normalizeCaseRecordForV2 } from '../utils/caseTracking.js';
+import { persistSnapshotWithRollback } from '../utils/discrepancyDecision.js';
 
 const CaseStoreContext = createContext(null);
 
@@ -104,15 +105,22 @@ export function CaseStoreProvider({ children }) {
   }, [persist]);
 
   const updateCase = useCallback(async (caseId, updater) => {
+    const prevSnapshot = rawCasesRef.current;
     let updatedRaw = null;
-    const nextSnapshot = rawCasesRef.current.map((item) => {
+    const nextSnapshot = prevSnapshot.map((item) => {
       if (item.id !== caseId) return item;
       updatedRaw = typeof updater === 'function' ? updater(item) : { ...item, ...updater };
       return updatedRaw;
     });
-    rawCasesRef.current = nextSnapshot;
-    setRawCases(nextSnapshot);
-    await api.saveAllCases(nextSnapshot);
+    await persistSnapshotWithRollback({
+      prevSnapshot,
+      nextSnapshot,
+      applySnapshot: (snapshot) => {
+        rawCasesRef.current = snapshot;
+        setRawCases(snapshot);
+      },
+      persistFn: (snapshot) => api.saveAllCases(snapshot),
+    });
     return updatedRaw ? enrichCase(updatedRaw) : null;
   }, []);
 

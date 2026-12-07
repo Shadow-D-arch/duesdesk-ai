@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { formatINR } from '@shared/constants/money.js';
-import { MAX_FREE_TEXT_LENGTH, validateFreeText } from '@shared/schemas/inputValidation.js';
+import { MAX_FREE_TEXT_LENGTH } from '@shared/schemas/inputValidation.js';
 import { isDocumentVerified } from '../../utils/extractionStatus.js';
+import {
+  getDiscrepancyDecisionMeta,
+  submitDiscrepancyDecision,
+} from '../../utils/discrepancyDecision.js';
 import { GlassDocCard } from '../glass/GlassDocCard.jsx';
 import { DeskPathwaysSvg } from './DeskPathwaysSvg.jsx';
 
@@ -193,26 +197,48 @@ export function DeskGrid({
 
   const [noteDraft, setNoteDraft] = useState(challanDisc?.note || '');
   const [noteError, setNoteError] = useState('');
+  const [editingDecision, setEditingDecision] = useState(false);
+  const [savingDecision, setSavingDecision] = useState(false);
+  const [saveError, setSaveError] = useState('');
+
+  const challanMeta = getDiscrepancyDecisionMeta(challanDisc?.decision);
+  const showDecisionControls = !challanMeta.isSaved || editingDecision;
 
   useEffect(() => {
     setNoteDraft(challanDisc?.note || '');
     setNoteError('');
+    setSaveError('');
   }, [caseRecord.id, challanDisc?.note]);
 
-  function handleDecisionClick(decision) {
-    if (!challanDisc || !onSaveDecision) return;
-    const check = validateFreeText(noteDraft, {
-      required: decision === 'ignore',
-      maxLength: MAX_FREE_TEXT_LENGTH,
-      label: 'Reviewer note',
-    });
-    if (!check.valid) {
-      setNoteError(check.error);
-      noteInputRef.current?.focus();
-      return;
-    }
+  useEffect(() => {
+    setEditingDecision(false);
+  }, [caseRecord.id]);
+
+  async function handleDecisionClick(decision) {
+    if (!challanDisc || !onSaveDecision || savingDecision) return;
     setNoteError('');
-    onSaveDecision(challanDisc.id, decision, check.value);
+    setSaveError('');
+    setSavingDecision(true);
+    try {
+      const outcome = await submitDiscrepancyDecision({
+        discrepancyId: challanDisc.id,
+        decision,
+        rawNote: noteDraft,
+        isSaving: false,
+        onSaveDecision,
+      });
+      if (outcome.noteError) {
+        setNoteError(outcome.noteError);
+        noteInputRef.current?.focus();
+      } else if (outcome.saveError) {
+        setSaveError(outcome.saveError);
+      } else if (outcome.ok) {
+        setEditingDecision(false);
+        setNoteDraft(outcome.note);
+      }
+    } finally {
+      setSavingDecision(false);
+    }
   }
 
   function handleStepFocus(idx, delta) {
@@ -279,63 +305,103 @@ export function DeskGrid({
               <AlertTriangle size={15} color="#FFB020" aria-hidden="true" />
               <strong className="mono" style={{ color: '#ffd98e' }}>
                 {formatINR(challanDisc.variancePaise)} difference:{' '}
-                {challanDisc.decision === 'pending'
-                  ? 'needs review'
-                  : challanDisc.decision === 'confirm'
-                    ? 'Confirmed'
-                    : challanDisc.decision === 'dispute'
-                      ? 'Disputed'
-                      : 'Ignored'}
+                {challanMeta.displayLabel}
               </strong>
             </div>
-            <span className="desk-field-badge desk-field-badge--review">
-              {challanDisc.decision}
+            <span
+              data-desk-disc-badge={challanDisc.id}
+              className={`desk-field-badge ${challanMeta.deskBadgeClass}`}
+            >
+              {challanMeta.isSaved ? challanMeta.badgeLabel : challanDisc.decision}
             </span>
           </div>
 
-          <div className="desk-discrepancy-callout__controls">
-            <input
-              ref={noteInputRef}
-              type="text"
-              maxLength={MAX_FREE_TEXT_LENGTH}
-              className="field-input desk-discrepancy-callout__note"
-              placeholder="Reviewer note (required for Ignore, max 500 chars)..."
-              aria-label="Discrepancy reviewer note"
-              value={noteDraft}
-              onChange={(e) => {
-                setNoteDraft(e.target.value);
-                if (noteError && e.target.value.trim()) setNoteError('');
-              }}
-            />
+          {showDecisionControls ? (
+            <div className="desk-discrepancy-callout__controls" data-desk-disc-controls={challanDisc.id}>
+              <input
+                ref={noteInputRef}
+                type="text"
+                maxLength={MAX_FREE_TEXT_LENGTH}
+                disabled={savingDecision}
+                className="field-input desk-discrepancy-callout__note"
+                placeholder="Reviewer note (required for Ignore, max 500 chars)..."
+                aria-label="Discrepancy reviewer note"
+                value={noteDraft}
+                onChange={(e) => {
+                  setNoteDraft(e.target.value);
+                  if (noteError && e.target.value.trim()) setNoteError('');
+                }}
+              />
 
-            <div className="btn-group">
+              <div className="btn-group">
+                <button
+                  type="button"
+                  disabled={savingDecision}
+                  className={`btn btn--compact${challanDisc.decision === 'confirm' ? ' btn--amber' : ''}`}
+                  onClick={() => handleDecisionClick('confirm')}
+                >
+                  {savingDecision ? 'Saving…' : 'Confirm'}
+                </button>
+                <button
+                  type="button"
+                  disabled={savingDecision}
+                  className={`btn btn--compact${challanDisc.decision === 'dispute' ? ' btn--primary' : ''}`}
+                  onClick={() => handleDecisionClick('dispute')}
+                >
+                  {savingDecision ? 'Saving…' : 'Dispute'}
+                </button>
+                <button
+                  type="button"
+                  disabled={savingDecision}
+                  className={`btn btn--compact${challanDisc.decision === 'ignore' ? ' btn--danger' : ''}`}
+                  onClick={() => handleDecisionClick('ignore')}
+                >
+                  {savingDecision ? 'Saving…' : 'Ignore'}
+                </button>
+                {editingDecision && (
+                  <button
+                    type="button"
+                    disabled={savingDecision}
+                    className="btn btn--compact"
+                    onClick={() => {
+                      setEditingDecision(false);
+                      setNoteDraft(challanDisc?.note || '');
+                      setNoteError('');
+                      setSaveError('');
+                    }}
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div
+              className="desk-discrepancy-callout__controls"
+              data-desk-disc-saved={challanDisc.id}
+              style={{ justifyContent: 'space-between' }}
+            >
+              <div className="field-hint" style={{ color: 'var(--dd-ink-secondary)' }}>
+                <strong>Review decision: {challanMeta.displayLabel}</strong>
+                {challanDisc.note ? ` · Note: ${challanDisc.note}` : ' · No reviewer note added.'}
+              </div>
               <button
                 type="button"
-                className={`btn btn--compact${challanDisc.decision === 'confirm' ? ' btn--amber' : ''}`}
-                onClick={() => handleDecisionClick('confirm')}
+                className="btn btn--compact"
+                data-desk-change-decision={challanDisc.id}
+                onClick={() => {
+                  setNoteDraft(challanDisc?.note || '');
+                  setEditingDecision(true);
+                }}
               >
-                Confirm
-              </button>
-              <button
-                type="button"
-                className={`btn btn--compact${challanDisc.decision === 'dispute' ? ' btn--primary' : ''}`}
-                onClick={() => handleDecisionClick('dispute')}
-              >
-                Dispute
-              </button>
-              <button
-                type="button"
-                className={`btn btn--compact${challanDisc.decision === 'ignore' ? ' btn--danger' : ''}`}
-                onClick={() => handleDecisionClick('ignore')}
-              >
-                Ignore
+                Change Decision
               </button>
             </div>
-          </div>
+          )}
 
-          {noteError && (
+          {(noteError || saveError) && (
             <div className="desk-discrepancy-callout__error" role="alert">
-              {noteError}
+              {saveError || noteError}
             </div>
           )}
         </div>

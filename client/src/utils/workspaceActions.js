@@ -1,4 +1,5 @@
 import { WORKSPACE_STAGES } from '@shared/constants/caseStatuses.js';
+import { isRelevantDocumentRecord } from '@shared/constants/documentRelevance.js';
 import { formatINR } from '@shared/constants/money.js';
 import {
   arePartyNamesSame,
@@ -93,7 +94,9 @@ export function syncDatesFromVerifiedInvoiceFields(caseRecord) {
   const docs = caseRecord.documents || [];
   const fields = caseRecord.extractedFields || [];
   const invoiceDocIds = new Set(
-    docs.filter((d) => d.type === 'invoice').map((d) => d.id)
+    docs
+      .filter((d) => isRelevantDocumentRecord(d) && d.type === 'invoice')
+      .map((d) => d.id)
   );
   if (invoiceDocIds.size === 0) return caseRecord;
 
@@ -252,6 +255,7 @@ export function checkCaseDetailsAgainstInvoice(caseRecord) {
   const docs = caseRecord.documents || [];
   const invoiceDoc = docs.find(
     (d) =>
+      isRelevantDocumentRecord(d) &&
       d.type === 'invoice' &&
       !d.inMemoryOnly &&
       (d.extractStatus === 'extracted' || d.extractStatus === 'needs_review')
@@ -609,10 +613,10 @@ export function getStageProgressState(caseRecord) {
         d.extractStatus !== 'uploading'
     );
 
-  const uploadDone = hasExtracted && docs.length > 0;
+  const uploadDone = hasExtracted && gate.relevantDocs.length > 0;
   const extractDone =
-    hasExtracted && !hasCaseMismatch && gate.awaitingConfirmCount === 0;
-  const validateDone = hasExtracted && !gate.blocked && !hasCaseMismatch;
+    uploadDone && !hasCaseMismatch && gate.awaitingConfirmCount === 0 && gate.uncertainCount === 0;
+  const validateDone = uploadDone && !gate.blocked && !hasCaseMismatch;
   const reconcileDone =
     validateDone &&
     openDiscrepancies.length === 0 &&
@@ -680,6 +684,15 @@ export function getStickyActionBarState(
       fields.length > 0 ||
       docs.some((d) => d.extractStatus && d.extractStatus !== 'ready');
     if (stagedFileCount === 0 && hasExtractedDocs) {
+      if (gate.noRelevantDocsExtracted) {
+        return {
+          stageId,
+          primaryLabel: 'Continue to Extract',
+          action: 'go_to_extract',
+          disabled: false,
+          helperText: `${gate.irrelevantCount} irrelevant document(s) rejected. Upload a supported payment recovery PDF to proceed.`,
+        };
+      }
       return {
         stageId,
         primaryLabel: 'Continue to Extract',
@@ -701,7 +714,18 @@ export function getStickyActionBarState(
   }
 
   if (stageId === 'extract' || stageId === 'validate') {
-    if (fields.length === 0) {
+    if (gate.noRelevantDocsExtracted && fields.length === 0) {
+      return {
+        stageId,
+        primaryLabel: 'Go to Upload PDFs',
+        action: 'go_to_upload',
+        disabled: false,
+        helperText:
+          'Uploaded document(s) were rejected as irrelevant. Upload a supported payment recovery PDF first.',
+      };
+    }
+
+    if (fields.length === 0 && gate.uncertainCount === 0) {
       return {
         stageId,
         primaryLabel: 'Go to Upload PDFs',
@@ -713,6 +737,16 @@ export function getStickyActionBarState(
 
     const n = gate.awaitingConfirmCount;
     const k = gate.needsReviewCount;
+
+    if (gate.uncertainCount > 0 && n === 0 && k === 0) {
+      return {
+        stageId,
+        primaryLabel: 'Go to Upload / Replace',
+        action: 'go_to_upload',
+        disabled: false,
+        helperText: gate.gateMessage,
+      };
+    }
 
     if (caseCheck.hasBlockingMismatch) {
       return {

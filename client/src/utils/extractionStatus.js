@@ -1,3 +1,12 @@
+import {
+  isIrrelevantDocumentRecord,
+  isRelevantDocumentRecord,
+  isUncertainDocumentRecord,
+  normalizeDocumentCategory,
+  RELEVANCE_STATUSES,
+  SUPPORTED_PAYMENT_RECOVERY_CATEGORIES,
+} from '@shared/constants/documentRelevance.js';
+
 export function isEmptyFieldValue(value) {
   return (
     value === null ||
@@ -21,7 +30,8 @@ export function isFieldNeedingReview(field) {
       field.status === 'needs_review' ||
       field.evidenceStatus === 'needs_review' ||
       field.evidenceStatus === 'evidence_not_found' ||
-      field.evidenceStatus === 'unparseable_amount'
+      field.evidenceStatus === 'unparseable_amount' ||
+      field.evidenceStatus === 'uncertain_document'
   );
 }
 
@@ -68,11 +78,70 @@ export function getFieldStatusMeta(field) {
   };
 }
 
+export function getDocumentRelevanceMeta(doc) {
+  if (!doc) return null;
+
+  if (isIrrelevantDocumentRecord(doc)) {
+    return {
+      status: RELEVANCE_STATUSES.IRRELEVANT,
+      categoryLabel: 'IRRELEVANT DOCUMENT',
+      heading: 'DOCUMENT NOT RELEVANT',
+      statusLine: 'RELEVANCE: NOT RELEVANT',
+      message:
+        'This document does not appear to belong to a supported payment recovery category.',
+      supportedCategories: SUPPORTED_PAYMENT_RECOVERY_CATEGORIES,
+      reason:
+        doc.classification?.reason ||
+        doc.summary ||
+        'Document content is outside payment recovery scope.',
+      confidenceScore: doc.classification?.confidence_score ?? null,
+      supportingEvidence: doc.classification?.supporting_evidence || [],
+    };
+  }
+
+  if (isUncertainDocumentRecord(doc)) {
+    return {
+      status: RELEVANCE_STATUSES.UNCERTAIN,
+      categoryLabel: 'UNCERTAIN / REVIEW REQUIRED',
+      heading: 'DOCUMENT REVIEW REQUIRED',
+      statusLine: 'RELEVANCE: UNCERTAIN',
+      message:
+        'We could not confidently identify this document as payment-related. Please review it before proceeding.',
+      supportedCategories: SUPPORTED_PAYMENT_RECOVERY_CATEGORIES,
+      reason:
+        doc.classification?.reason ||
+        doc.summary ||
+        'Classification confidence is too low to confirm payment relevance.',
+      confidenceScore: doc.classification?.confidence_score ?? null,
+      supportingEvidence: doc.classification?.supporting_evidence || [],
+    };
+  }
+
+  const rawCategory = doc.classification?.document_type || doc.documentType || doc.type;
+  const cat = normalizeDocumentCategory(rawCategory);
+  return {
+    status: RELEVANCE_STATUSES.RELEVANT,
+    categoryLabel: cat.shortLabel,
+    heading: `DOCUMENT TYPE: ${cat.shortLabel}`,
+    statusLine: 'RELEVANCE: RELEVANT',
+    message: 'The document can proceed to evidence verification.',
+    supportedCategories: SUPPORTED_PAYMENT_RECOVERY_CATEGORIES,
+    reason:
+      doc.classification?.reason ||
+      `Classified as ${cat.label} and cleared for evidence verification.`,
+    confidenceScore: doc.classification?.confidence_score ?? null,
+    supportingEvidence: doc.classification?.supporting_evidence || [],
+  };
+}
+
 export function getValidationGateState(caseRecord) {
   const fields = caseRecord?.extractedFields || [];
   const docs = caseRecord?.documents || [];
+  const irrelevantDocs = docs.filter(isIrrelevantDocumentRecord);
+  const uncertainDocs = docs.filter(isUncertainDocumentRecord);
+  const relevantDocs = docs.filter(isRelevantDocumentRecord);
   const invoiceDocIds = new Set(
-    docs.filter((d) => d.type === 'invoice').map((d) => d.id)
+    relevantDocs.filter((d) => d.type === 'invoice').map((d) => d.id)
   );
   const isMissingInvoiceDueField = (f) =>
     Boolean(
@@ -105,16 +174,27 @@ export function getValidationGateState(caseRecord) {
     (f) => !f.confirmed && !f.explicitlyMissing
   );
 
-  const hasInvoiceDoc = docs.some((d) => d.type === 'invoice');
+  const hasInvoiceDoc = relevantDocs.some((d) => d.type === 'invoice');
   const missingInvoiceDueDate = hasInvoiceDoc && !caseRecord?.dueDate;
 
   const needsReviewCount = needsReviewFields.length;
   const awaitingConfirmCount = awaitingConfirmFields.length;
   const unresolvedCount = unresolvedFields.length;
-  const blocked = needsReviewCount > 0 || awaitingConfirmCount > 0;
+  const irrelevantCount = irrelevantDocs.length;
+  const uncertainCount = uncertainDocs.length;
+  const noRelevantDocsExtracted = docs.length > 0 && relevantDocs.length === 0;
+  const blocked =
+    needsReviewCount > 0 ||
+    awaitingConfirmCount > 0 ||
+    uncertainCount > 0 ||
+    noRelevantDocsExtracted;
 
   let reviewHeaderText = 'No extracted fields yet';
-  if (presentFields.length > 0) {
+  if (uncertainCount > 0) {
+    reviewHeaderText = `${uncertainCount} uncertain document(s) require manual review`;
+  } else if (noRelevantDocsExtracted) {
+    reviewHeaderText = `${irrelevantCount} irrelevant document(s) blocked · Upload relevant payment PDF`;
+  } else if (presentFields.length > 0) {
     if (needsReviewCount > 0) {
       reviewHeaderText = `${needsReviewCount} field(s) need your review`;
     } else if (awaitingConfirmCount > 0) {
@@ -125,7 +205,12 @@ export function getValidationGateState(caseRecord) {
   }
 
   let gateMessage = 'All present fields confirmed — ready for reconciliation.';
-  if (needsReviewCount > 0 && awaitingConfirmCount > 0) {
+  if (uncertainCount > 0) {
+    gateMessage = `Review or replace ${uncertainCount} uncertain document(s) before reconciliation.`;
+  } else if (noRelevantDocsExtracted) {
+    gateMessage =
+      'Only irrelevant document(s) are attached. Remove rejected file(s) and upload a relevant payment recovery document to proceed.';
+  } else if (needsReviewCount > 0 && awaitingConfirmCount > 0) {
     gateMessage = `${needsReviewCount} field(s) need your review and ${awaitingConfirmCount} evidence-verified field(s) await confirmation before reconciliation.`;
   } else if (needsReviewCount > 0) {
     gateMessage = `Resolve or confirm ${needsReviewCount} field(s) that need review before reconciliation.`;
@@ -139,6 +224,12 @@ export function getValidationGateState(caseRecord) {
     needsReviewFields,
     awaitingConfirmFields,
     unresolvedFields,
+    irrelevantDocs,
+    uncertainDocs,
+    relevantDocs,
+    irrelevantCount,
+    uncertainCount,
+    noRelevantDocsExtracted,
     needsReviewCount,
     awaitingConfirmCount,
     unresolvedCount,
@@ -151,16 +242,21 @@ export function getValidationGateState(caseRecord) {
 }
 
 /**
- * Definition: a document is verified when all its present fields are
+ * Definition: a document is verified when it is relevant AND all its present fields are
  * evidence-verified or human-confirmed (or explicitly marked missing) and none
- * need review (plus unreadable/error docs or invoices with missing due dates
- * remain unverified).
+ * need review (plus unreadable/error/irrelevant/uncertain docs or invoices with
+ * missing due dates remain unverified).
  */
 export function isDocumentVerified(doc, allFields = [], caseRecord = null) {
   if (!doc) return false;
+  if (isIrrelevantDocumentRecord(doc) || isUncertainDocumentRecord(doc)) {
+    return false;
+  }
   if (
     doc.extractStatus === 'error' ||
-    doc.extractStatus === 'unreadable_needs_manual_entry'
+    doc.extractStatus === 'unreadable_needs_manual_entry' ||
+    doc.extractStatus === 'irrelevant' ||
+    doc.extractStatus === 'uncertain_needs_review'
   ) {
     return false;
   }
@@ -184,13 +280,16 @@ export function isDocumentVerified(doc, allFields = [], caseRecord = null) {
     return (
       !f.needsReview &&
       f.evidenceStatus !== 'evidence_not_found' &&
-      f.evidenceStatus !== 'unparseable_amount'
+      f.evidenceStatus !== 'unparseable_amount' &&
+      f.evidenceStatus !== 'uncertain_document'
     );
   });
 }
 
 export function getDocumentVerificationSummary(caseRecord) {
-  const docs = caseRecord?.documents || [];
+  const docs = (caseRecord?.documents || []).filter(
+    (d) => !isIrrelevantDocumentRecord(d)
+  );
   const fields = caseRecord?.extractedFields || [];
   const totalDocs = docs.length;
   const verifiedDocs = docs.filter((doc) =>
