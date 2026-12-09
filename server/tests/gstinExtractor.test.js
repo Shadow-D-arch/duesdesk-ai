@@ -141,4 +141,144 @@ describe('Invoice GSTIN Extraction Helper & Route Enrichment', () => {
     expect(res.body.documents[0].extractedSupplierGstin).toBe(supplierGstin);
     expect(res.body.documents[0].extractedBuyerGstin).toBe(buyerGstin);
   });
+
+  it('handles Buyer-first layout with 4-line address blocks and "from invoice date" phrasing without swapping roles', () => {
+    const supplierGstin = makeSyntheticGstin('27', 'SYNSP5151A1Z');
+    const buyerGstin = makeSyntheticGstin('29', 'SYNBY5252B1Z');
+
+    const invoiceText = [
+      'TAX INVOICE INV-2026-4401',
+      'Buyer / Bill To:',
+      'Kaveri Precision Castings Pvt. Ltd.',
+      'Plot 42, Electronic City Phase 2',
+      'Bengaluru, Karnataka 560100',
+      'Terms: 30 days from invoice date',
+      `GSTIN: ${buyerGstin}`,
+      '',
+      'Sold By / Supplier:',
+      'Vindhya Alloy Forgings Pvt. Ltd.',
+      'MIDC Bhosari, Pune 411026',
+      `GSTIN/UIN: ${supplierGstin}`,
+      'Total: INR 1,50,000.00',
+    ].join('\n');
+
+    expect(extractInvoiceGstinsFromText(invoiceText)).toEqual({
+      supplierGstin,
+      buyerGstin,
+    });
+  });
+
+  it('handles adjacent Buyer+Supplier inline labels and trailing role labels accurately', () => {
+    const supplierGstin = makeSyntheticGstin('24', 'SYNSP6161C1Z');
+    const buyerGstin = makeSyntheticGstin('33', 'SYNBY6262D1Z');
+
+    const singleLineAdj = `Buyer: Kaveri Co  Supplier GSTIN: ${supplierGstin}`;
+    expect(extractInvoiceGstinsFromText(singleLineAdj)).toEqual({
+      supplierGstin,
+      buyerGstin: null,
+    });
+
+    const trailingLabels = `${supplierGstin} (Supplier) | ${buyerGstin} (Buyer)`;
+    expect(extractInvoiceGstinsFromText(trailingLabels)).toEqual({
+      supplierGstin,
+      buyerGstin,
+    });
+  });
+
+  it('refuses to guess when labels are missing, buyer-only, two-column ambiguous, or conflicting', () => {
+    const gstinA = makeSyntheticGstin('27', 'SYNAM7171E1Z');
+    const gstinB = makeSyntheticGstin('29', 'SYNAM7272F1Z');
+    const transporterGstin = makeSyntheticGstin('24', 'SYNTR7373G1Z');
+
+    // 1. Single unlabeled GSTIN under "TAX INVOICE" header -> do NOT invent supplier role
+    const missingLabels = [
+      'GST TAX INVOICE',
+      'INV-2026-3001',
+      'Acme Metals Pvt. Ltd.',
+      'Omega Castings Ltd.',
+      `GSTIN: ${gstinA}`,
+    ].join('\n');
+    expect(extractInvoiceGstinsFromText(missingLabels)).toEqual({
+      supplierGstin: null,
+      buyerGstin: null,
+    });
+
+    // 2. Buyer-only GSTIN must NEVER populate supplierGstin
+    const buyerOnly = [
+      'TAX INVOICE',
+      'Bill To: Kaveri Precision Castings Pvt. Ltd.',
+      `GSTIN: ${gstinB}`,
+    ].join('\n');
+    expect(extractInvoiceGstinsFromText(buyerOnly)).toEqual({
+      supplierGstin: null,
+      buyerGstin: gstinB,
+    });
+
+    // 3. Flattened two-column header with unlabeled GSTINs -> conservative null
+    const twoColumnUnlabeled = [
+      'Supplier Details:               Buyer Details:',
+      'Vindhya Forgings                Kaveri Castings',
+      `GSTIN: ${gstinA}                GSTIN: ${gstinB}`,
+    ].join('\n');
+    expect(extractInvoiceGstinsFromText(twoColumnUnlabeled)).toEqual({
+      supplierGstin: null,
+      buyerGstin: null,
+    });
+
+    // 4. Transporter / courier GSTIN ignored completely
+    const withTransporter = [
+      'TAX INVOICE',
+      `Transporter GSTIN: ${transporterGstin}`,
+      `Buyer GSTIN: ${gstinB}`,
+    ].join('\n');
+    expect(extractInvoiceGstinsFromText(withTransporter)).toEqual({
+      supplierGstin: null,
+      buyerGstin: gstinB,
+    });
+
+    // 5. Conflicting multiple Supplier GSTINs -> ambiguous null
+    const conflictingSupplier = [
+      `Supplier GSTIN: ${gstinA}`,
+      `Vendor GSTIN: ${gstinB}`,
+    ].join('\n');
+    expect(extractInvoiceGstinsFromText(conflictingSupplier)).toEqual({
+      supplierGstin: null,
+      buyerGstin: null,
+    });
+
+    // 6. Unlabeled extracted field must NOT silently become Supplier GSTIN
+    expect(
+      extractGstinsFromFields([
+        { key: 'gstin', label: 'GSTIN', value: gstinB },
+        { key: 'transporter_gstin', label: 'Transporter GSTIN', value: transporterGstin },
+      ])
+    ).toEqual({
+      supplierGstin: null,
+      buyerGstin: null,
+    });
+  });
+
+  it('prefers primary Bill To / Buyer GSTIN over Ship To GSTIN, and uses Ship To only if primary absent', () => {
+    const primaryBuyer = makeSyntheticGstin('29', 'SYNBP1818H1Z');
+    const shipToBuyer = makeSyntheticGstin('24', 'SYNBS2828J1Z');
+
+    const bothText = [
+      `Bill To GSTIN: ${primaryBuyer}`,
+      `Ship To GSTIN: ${shipToBuyer}`,
+    ].join('\n');
+    expect(extractInvoiceGstinsFromText(bothText)).toEqual({
+      supplierGstin: null,
+      buyerGstin: primaryBuyer,
+    });
+
+    const shipOnlyText = [
+      'Consignee / Ship To:',
+      'Warehouse Unit 3',
+      `GSTIN: ${shipToBuyer}`,
+    ].join('\n');
+    expect(extractInvoiceGstinsFromText(shipOnlyText)).toEqual({
+      supplierGstin: null,
+      buyerGstin: shipToBuyer,
+    });
+  });
 });

@@ -8,9 +8,22 @@ import {
   GSTIN_CHARS,
   INVOICE_REF_PLAUSIBILITY_MESSAGE,
   PARTY_PLAUSIBILITY_MESSAGE,
+  validateExtractedFieldByType,
+  validateInvoiceRef,
+  validateOptionalAddress,
+  validateOptionalChallanRef,
+  validateOptionalContactName,
   validateOptionalGstin,
+  validateOptionalPoRef,
+  validatePartyName,
+  validatePaymentReference,
+  validateRupeeAmountInput,
 } from '@shared/schemas/inputValidation.js';
-import { createSyntheticCaseB } from '../data/syntheticCases.js';
+import {
+  createSyntheticCaseA,
+  createSyntheticCaseB,
+  createSyntheticCaseC,
+} from '../data/syntheticCases.js';
 import { CreateCaseInputSchema } from '../schemas/index.js';
 import {
   checkCaseDetailsAgainstInvoice,
@@ -43,64 +56,199 @@ function enrich(c) {
   };
 }
 
-describe('Create Case Soft Plausibility Warnings (Non-blocking)', () => {
-  it('warns on Buyer/Supplier names with repeated single character, no 3+ letter word, or < 4 letters total', () => {
-    for (const unusualName of ['aaaa', 'ZZZZZ', 'a a a a', 'ab cd', 'A B C D', 'JK Co', 'abc', 'xy']) {
-      const res = checkPartyNamePlausibility(unusualName);
-      expect(res).toEqual({
-        unusual: true,
-        message: PARTY_PLAUSIBILITY_MESSAGE,
-      });
+describe('Create Case Field-Aware Plausibility & Placeholder Validation', () => {
+  it('flags and blocks meaningless Buyer/Supplier placeholder names ("ddd", "aaaa", "xxxxx", "12345", "abc", "test", "dummy")', () => {
+    for (const badName of [
+      'ddd',
+      'aaaa',
+      'xxxxx',
+      'ZZZZZ',
+      'a a a a',
+      'ab cd',
+      'A B C D',
+      'JK Co',
+      'abc',
+      'xy',
+      '12345',
+      'test',
+      'dummy',
+      'Test Pvt Ltd',
+      'Dummy Enterprises',
+      'placeholder',
+      'qwerty',
+    ]) {
+      expect(validatePartyName(badName, 'Buyer company').valid).toBe(false);
+      if (!/^\d+$/.test(badName) && badName.length >= 2) {
+        const res = checkPartyNamePlausibility(badName, 'Buyer company');
+        expect(res.unusual).toBe(true);
+        expect(res.blockingError).toBeTruthy();
+      }
     }
   });
 
-  it('does NOT warn for common real business patterns like "SS Enterprises", "MMM Traders", or normal company names', () => {
+  it('allows legitimate Indian business names, abbreviations, and real patterns containing "Testing"', () => {
     for (const validName of [
       'SS Enterprises',
       'MMM Traders',
+      'M/s Om Traders',
+      'K. K. Mills',
       'X Ltd',
+      '3M India',
+      'Apex Testing Labs Pvt. Ltd.',
       'Kaveri Precision Castings Pvt. Ltd.',
       'Vindhya Alloy Forgings Pvt. Ltd.',
       'Acme Widgets',
-      '',
-      '   ',
+      'ओम ट्रेडर्स',
     ]) {
-      const res = checkPartyNamePlausibility(validName);
-      expect(res).toEqual({
+      expect(validatePartyName(validName, 'Company').valid).toBe(true);
+      expect(checkPartyNamePlausibility(validName)).toEqual({
         unusual: false,
         message: null,
+        blockingError: null,
+      });
+    }
+
+    for (const emptyVal of ['', '   ']) {
+      expect(checkPartyNamePlausibility(emptyVal)).toEqual({
+        unusual: false,
+        message: null,
+        blockingError: null,
       });
     }
   });
 
-  it('warns on Invoice references shorter than 4 characters or without digits, and skips valid references', () => {
-    for (const unusualRef of ['I1', 'INV', '123', 'ABCD', 'INV-ABC', 'INVOICE']) {
-      const res = checkInvoiceRefPlausibility(unusualRef);
-      expect(res).toEqual({
-        unusual: true,
-        message: INVOICE_REF_PLAUSIBILITY_MESSAGE,
-      });
+  it('rejects meaningless Invoice, PO, Challan & Payment references while preserving legitimate identifiers', () => {
+    for (const badRef of [
+      'ddd',
+      'aaaa',
+      'xxxxx',
+      'I1',
+      'INV',
+      '123',
+      'ABCD',
+      'INV-ABC',
+      'INVOICE',
+      'test',
+      'dummy',
+      'TEST-123',
+      'DUMMY-01',
+      '0000',
+      '11111',
+    ]) {
+      expect(validateInvoiceRef(badRef).valid).toBe(false);
+      expect(validateOptionalPoRef(badRef).valid).toBe(false);
+      expect(validateOptionalChallanRef(badRef).valid).toBe(false);
+      expect(checkInvoiceRefPlausibility(badRef).unusual).toBe(true);
     }
 
-    for (const okRef of ['', 'INV-2026-0901', 'I-01', 'INV1', 'PO25']) {
-      expect(checkInvoiceRefPlausibility(okRef)).toEqual({
-        unusual: false,
-        message: null,
-      });
+    for (const okRef of ['INV-2026-0901', 'I-01', 'INV1', 'PO-2026-409', 'DC-001', 'MMM-2026-01']) {
+      expect(validateInvoiceRef(okRef).valid).toBe(true);
+      expect(validateOptionalPoRef(okRef).valid).toBe(true);
+      expect(validateOptionalChallanRef(okRef).valid).toBe(true);
+      expect(checkInvoiceRefPlausibility(okRef).unusual).toBe(false);
+    }
+
+    expect(validateOptionalPoRef('').valid).toBe(true);
+    expect(validateOptionalPoRef(null).value).toBeNull();
+    expect(validateOptionalChallanRef('').valid).toBe(true);
+    expect(validatePaymentReference('ddd').valid).toBe(false);
+    expect(validatePaymentReference('dummy').valid).toBe(false);
+    expect(validatePaymentReference('UTR-ADV').valid).toBe(true);
+    expect(validatePaymentReference('UTR-905100').valid).toBe(true);
+    expect(
+      validateExtractedFieldByType({ key: 'po_number', label: 'PO Number' }, 'ddd').valid
+    ).toBe(false);
+    expect(
+      validateExtractedFieldByType({ key: 'po_number', label: 'PO Number' }, 'PO-2026-409').valid
+    ).toBe(true);
+  });
+
+  it('validates optional Contact Names (allowing genuine initials) and Addresses (allowing legitimate short Indian addresses)', () => {
+    // Contact names: blank optional passes; genuine initials pass; placeholders fail
+    expect(validateOptionalContactName('').valid).toBe(true);
+    expect(validateOptionalContactName(null).value).toBeNull();
+    for (const okContact of ['R. K.', 'A. K. Rao', 'J. P.', 'S. Roy', 'Om', 'Li', 'P. V. Nair']) {
+      expect(validateOptionalContactName(okContact).valid).toBe(true);
+    }
+    for (const badContact of ['ddd', 'aaaa', 'xxxxx', 'test', 'dummy', '12345', 'Rao12']) {
+      expect(validateOptionalContactName(badContact).valid).toBe(false);
+    }
+
+    // Addresses: blank optional passes; legitimate short Indian addresses pass; placeholders fail
+    expect(validateOptionalAddress('').valid).toBe(true);
+    expect(validateOptionalAddress(null).value).toBeNull();
+    for (const okAddr of [
+      'Plot 4, Pune',
+      'G-12, Okhla',
+      'MG Rd, BLR',
+      '12 MG Road, Bengaluru',
+      'MIDC Bhosari, Pune 411026',
+    ]) {
+      expect(validateOptionalAddress(okAddr).valid).toBe(true);
+    }
+    for (const badAddr of ['ddd', 'aaaa', 'xxxxx', '12345', 'test', 'dummy', 'dummy address', 'asdf']) {
+      expect(validateOptionalAddress(badAddr).valid).toBe(false);
     }
   });
 
-  it('never blocks case creation when plausibility warnings trigger', () => {
-    const parsed = CreateCaseInputSchema.safeParse({
-      buyerName: 'aaaa',
-      supplierName: 'ab cd',
-      invoiceRef: 'ABCD',
-      invoiceAmountPaise: 500000,
+  it('blocks "ddd", "aaaa", "xxxxx", "test", "dummy" in CreateCaseInputSchema while keeping valid amounts (10000, 150000, 200000) & sample cases passing', () => {
+    const dddAllNonMonetary = CreateCaseInputSchema.safeParse({
+      buyerName: 'ddd',
+      supplierName: 'ddd',
+      invoiceRef: 'ddd',
+      poRef: 'ddd',
+      challanRef: 'ddd',
+      buyerContactName: 'ddd',
+      buyerAddress: 'ddd',
+      buyerGstin: 'ddd',
+      supplierGstin: 'ddd',
+      invoiceAmountPaise: 15000000,
     });
-    expect(parsed.success).toBe(true);
-    expect(checkPartyNamePlausibility(parsed.data.buyerName).unusual).toBe(true);
-    expect(checkPartyNamePlausibility(parsed.data.supplierName).unusual).toBe(true);
-    expect(checkInvoiceRefPlausibility(parsed.data.invoiceRef).unusual).toBe(true);
+    expect(dddAllNonMonetary.success).toBe(false);
+    const paths = dddAllNonMonetary.error.issues.map((i) => i.path[0]);
+    expect(paths).toContain('buyerName');
+    expect(paths).toContain('supplierName');
+    expect(paths).toContain('invoiceRef');
+    expect(paths).toContain('poRef');
+    expect(paths).toContain('challanRef');
+    expect(paths).toContain('buyerContactName');
+    expect(paths).toContain('buyerAddress');
+    expect(paths).toContain('buyerGstin');
+    expect(paths).toContain('supplierGstin');
+
+    // Placeholder invoice ref alone still blocks creation even when company names look valid
+    const badRefOnly = CreateCaseInputSchema.safeParse({
+      buyerName: 'SS Enterprises',
+      supplierName: 'MMM Traders',
+      invoiceRef: 'ABCD',
+      invoiceAmountPaise: 1000000,
+    });
+    expect(badRefOnly.success).toBe(false);
+
+    // Monetary integers pass cleanly without any text plausibility checks
+    for (const rupeesStr of ['10000', '150000', '200000']) {
+      const rupeeCheck = validateRupeeAmountInput(rupeesStr);
+      expect(rupeeCheck.valid).toBe(true);
+      const validCase = CreateCaseInputSchema.safeParse({
+        buyerName: 'SS Enterprises',
+        supplierName: 'MMM Traders',
+        invoiceRef: 'INV-2026-0901',
+        invoiceAmountPaise: rupeeCheck.paise,
+      });
+      expect(validCase.success).toBe(true);
+    }
+
+    // Existing synthetic Cases A, B, C still validate cleanly
+    for (const synCase of [createSyntheticCaseA(), createSyntheticCaseB(), createSyntheticCaseC()]) {
+      const parsed = CreateCaseInputSchema.safeParse({
+        buyerName: synCase.buyerName,
+        buyerEmail: synCase.buyerEmail,
+        supplierName: synCase.supplierName,
+        invoiceRef: synCase.invoiceRef,
+        invoiceAmountPaise: synCase.invoiceTotalPaise,
+      });
+      expect(parsed.success).toBe(true);
+    }
   });
 });
 
@@ -301,5 +449,46 @@ describe('Optional GSTIN Validator (Synthetic Checksum Generated) & Case Details
     expect(unextractedCheck.rows.find((r) => r.key === 'supplierGstin').status).toBe(
       'not_extracted'
     );
+
+    // Unlabeled GSTIN field in extractedFields must NOT be silently assumed as Supplier GSTIN
+    const unlabeledFieldCase = enrich({
+      ...unextractedDoc,
+      extractedFields: [
+        ...unextractedDoc.extractedFields,
+        {
+          id: 'f-gstin-unlabeled',
+          docId: 'doc-inv',
+          key: 'gstin',
+          label: 'GSTIN',
+          value: differentDocSup,
+          needsReview: false,
+          confirmed: true,
+          evidenceStatus: 'verified',
+        },
+      ],
+    });
+    const unlabeledCheck = checkCaseDetailsAgainstInvoice(unlabeledFieldCase);
+    expect(unlabeledCheck.hasBlockingMismatch).toBe(false);
+    expect(unlabeledCheck.rows.find((r) => r.key === 'supplierGstin').status).toBe(
+      'not_extracted'
+    );
+  });
+
+  it('does NOT warn on legitimate short MSME names with business words and preserves existing short/Indic patterns', () => {
+    for (const okName of ['M/s Om Traders', 'K. K. Mills', '3M India', 'ओम ट्रेडर्स', 'ABC Pvt Ltd']) {
+      expect(checkPartyNamePlausibility(okName)).toEqual({
+        unusual: false,
+        message: null,
+        blockingError: null,
+      });
+    }
+    expect(checkPartyNamePlausibility('A-A-A-A')).toMatchObject({
+      unusual: true,
+      message: PARTY_PLAUSIBILITY_MESSAGE,
+    });
+    expect(checkInvoiceRefPlausibility('I-1')).toMatchObject({
+      unusual: true,
+      message: INVOICE_REF_PLAUSIBILITY_MESSAGE,
+    });
   });
 });

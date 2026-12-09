@@ -8,8 +8,12 @@ import {
   arePartyNamesSame,
   MAX_RUPEES_AMOUNT_PAISE,
   validateInvoiceRef,
+  validateOptionalAddress,
+  validateOptionalChallanRef,
+  validateOptionalContactName,
   validateOptionalEmail,
   validateOptionalGstin,
+  validateOptionalPoRef,
   validatePartyName,
 } from './inputValidation.js';
 
@@ -187,6 +191,12 @@ export function createSchemas(z) {
       buyerGstin: z.string().nullable().optional(),
       supplierGstin: z.string().nullable().optional(),
       invoiceRef: z.string().optional(),
+      poRef: z.string().nullable().optional(),
+      challanRef: z.string().nullable().optional(),
+      buyerContactName: z.string().nullable().optional(),
+      supplierContactName: z.string().nullable().optional(),
+      buyerAddress: z.string().nullable().optional(),
+      supplierAddress: z.string().nullable().optional(),
       invoiceAmountPaise: z.number().int().positive().optional(),
     })
     .nullable()
@@ -202,9 +212,15 @@ export function createSchemas(z) {
       buyerName: z.string(),
       buyerEmail: z.string().optional().nullable(),
       buyerGstin: z.string().optional().nullable(),
+      buyerContactName: z.string().optional().nullable(),
+      buyerAddress: z.string().optional().nullable(),
       supplierName: z.string(),
       supplierGstin: z.string().optional().nullable(),
+      supplierContactName: z.string().optional().nullable(),
+      supplierAddress: z.string().optional().nullable(),
       invoiceRef: z.string(),
+      poRef: z.string().optional().nullable(),
+      challanRef: z.string().optional().nullable(),
       invoiceAmountPaise: z
         .number()
         .int()
@@ -289,6 +305,69 @@ export function createSchemas(z) {
           message: supplierGstinCheck.error,
         });
       }
+
+      const poRefCheck = validateOptionalPoRef(val.poRef);
+      if (!poRefCheck.valid) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['poRef'],
+          message: poRefCheck.error,
+        });
+      }
+
+      const challanRefCheck = validateOptionalChallanRef(val.challanRef);
+      if (!challanRefCheck.valid) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['challanRef'],
+          message: challanRefCheck.error,
+        });
+      }
+
+      const buyerContactCheck = validateOptionalContactName(
+        val.buyerContactName,
+        'Buyer contact name'
+      );
+      if (!buyerContactCheck.valid) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['buyerContactName'],
+          message: buyerContactCheck.error,
+        });
+      }
+
+      const supplierContactCheck = validateOptionalContactName(
+        val.supplierContactName,
+        'Supplier contact name'
+      );
+      if (!supplierContactCheck.valid) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['supplierContactName'],
+          message: supplierContactCheck.error,
+        });
+      }
+
+      const buyerAddressCheck = validateOptionalAddress(val.buyerAddress, 'Buyer address');
+      if (!buyerAddressCheck.valid) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['buyerAddress'],
+          message: buyerAddressCheck.error,
+        });
+      }
+
+      const supplierAddressCheck = validateOptionalAddress(
+        val.supplierAddress,
+        'Supplier address'
+      );
+      if (!supplierAddressCheck.valid) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['supplierAddress'],
+          message: supplierAddressCheck.error,
+        });
+      }
     })
     .transform((val) => ({
       ...val,
@@ -298,6 +377,18 @@ export function createSchemas(z) {
       buyerEmail: validateOptionalEmail(val.buyerEmail).value,
       buyerGstin: validateOptionalGstin(val.buyerGstin, 'Buyer GSTIN').value,
       supplierGstin: validateOptionalGstin(val.supplierGstin, 'Supplier GSTIN').value,
+      poRef: validateOptionalPoRef(val.poRef).value,
+      challanRef: validateOptionalChallanRef(val.challanRef).value,
+      buyerContactName: validateOptionalContactName(
+        val.buyerContactName,
+        'Buyer contact name'
+      ).value,
+      supplierContactName: validateOptionalContactName(
+        val.supplierContactName,
+        'Supplier contact name'
+      ).value,
+      buyerAddress: validateOptionalAddress(val.buyerAddress, 'Buyer address').value,
+      supplierAddress: validateOptionalAddress(val.supplierAddress, 'Supplier address').value,
     }));
 
   const CaseRecordSchema = z.object({
@@ -344,9 +435,15 @@ export function createSchemas(z) {
     buyerName: z.string().min(1),
     buyerEmail: z.string().nullable().optional(),
     buyerGstin: z.string().nullable().optional(),
+    buyerContactName: z.string().nullable().optional(),
+    buyerAddress: z.string().nullable().optional(),
     supplierName: z.string().min(1),
     supplierGstin: z.string().nullable().optional(),
+    supplierContactName: z.string().nullable().optional(),
+    supplierAddress: z.string().nullable().optional(),
     invoiceRef: z.string().min(1),
+    poRef: z.string().nullable().optional(),
+    challanRef: z.string().nullable().optional(),
     invoiceDate: z.string().nullable().optional(),
     dueDate: z.string().nullable().optional(),
     paymentTerms: z.string().nullable().optional(),

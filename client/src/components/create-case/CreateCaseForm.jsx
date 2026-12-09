@@ -5,7 +5,11 @@ import {
   checkInvoiceRefPlausibility,
   checkPartyNamePlausibility,
   findDuplicateCase,
+  validateOptionalAddress,
+  validateOptionalChallanRef,
+  validateOptionalContactName,
   validateOptionalGstin,
+  validateOptionalPoRef,
   validateRupeeAmountInput,
 } from '@shared/schemas/inputValidation.js';
 import { CreateCaseInputSchema } from '../../schemas/index.js';
@@ -22,6 +26,10 @@ export function CreateCaseForm({
     supplierGstin: '',
     buyerGstin: '',
     invoiceRef: '',
+    poRef: '',
+    challanRef: '',
+    buyerContactName: '',
+    buyerAddress: '',
     invoiceAmountRupees: '',
   });
   const [errors, setErrors] = useState({});
@@ -32,11 +40,18 @@ export function CreateCaseForm({
   });
   const parsedPaise = liveAmount.valid ? liveAmount.paise : null;
 
-  const buyerPlausibility = checkPartyNamePlausibility(form.buyerName);
-  const supplierPlausibility = checkPartyNamePlausibility(form.supplierName);
+  const buyerPlausibility = checkPartyNamePlausibility(form.buyerName, 'Buyer company');
+  const supplierPlausibility = checkPartyNamePlausibility(form.supplierName, 'Supplier company');
   const invoiceRefPlausibility = checkInvoiceRefPlausibility(form.invoiceRef);
   const supplierGstinStatus = validateOptionalGstin(form.supplierGstin, 'Supplier GSTIN');
   const buyerGstinStatus = validateOptionalGstin(form.buyerGstin, 'Buyer GSTIN');
+  const poRefStatus = validateOptionalPoRef(form.poRef);
+  const challanRefStatus = validateOptionalChallanRef(form.challanRef);
+  const buyerContactStatus = validateOptionalContactName(
+    form.buyerContactName,
+    'Buyer contact name'
+  );
+  const buyerAddressStatus = validateOptionalAddress(form.buyerAddress, 'Buyer address');
 
   function handleChange(field) {
     return (e) => {
@@ -57,9 +72,13 @@ export function CreateCaseForm({
         buyerName: form.buyerName,
         buyerEmail: null,
         buyerGstin: form.buyerGstin || null,
+        buyerContactName: form.buyerContactName || null,
+        buyerAddress: form.buyerAddress || null,
         supplierName: form.supplierName,
         supplierGstin: form.supplierGstin || null,
         invoiceRef: form.invoiceRef,
+        poRef: form.poRef || null,
+        challanRef: form.challanRef || null,
         invoiceAmountPaise: 100,
         invoiceDate: null,
         dueDate: null,
@@ -82,9 +101,13 @@ export function CreateCaseForm({
       buyerName: form.buyerName,
       buyerEmail: null,
       buyerGstin: form.buyerGstin || null,
+      buyerContactName: form.buyerContactName || null,
+      buyerAddress: form.buyerAddress || null,
       supplierName: form.supplierName,
       supplierGstin: form.supplierGstin || null,
       invoiceRef: form.invoiceRef,
+      poRef: form.poRef || null,
+      challanRef: form.challanRef || null,
       invoiceAmountPaise: amountCheck.paise,
       invoiceDate: null,
       dueDate: null,
@@ -128,7 +151,7 @@ export function CreateCaseForm({
         <div>
           <h2 className="panel__title">New Recovery Case</h2>
           <p className="panel__sub">
-            Enter your four core details. Invoice dates populate only from extracted &amp; verified invoice fields; reminder cadence defaults to 7 days.
+            Enter your core details (Buyer &amp; Supplier GSTINs are optional). Invoice dates populate only from extracted &amp; verified invoice fields; reminder cadence defaults to 7 days.
           </p>
         </div>
       </div>
@@ -193,9 +216,12 @@ export function CreateCaseForm({
           <input
             id="buyerGstin"
             type="text"
-            maxLength={15}
+            maxLength={24}
             className="field-input mono"
             placeholder="e.g., 15-character GSTIN"
+            aria-invalid={
+              buyerGstinStatus.provided && !buyerGstinStatus.valid ? 'true' : undefined
+            }
             value={form.buyerGstin}
             onChange={handleChange('buyerGstin')}
           />
@@ -229,9 +255,12 @@ export function CreateCaseForm({
           <input
             id="supplierGstin"
             type="text"
-            maxLength={15}
+            maxLength={24}
             className="field-input mono"
             placeholder="e.g., 15-character GSTIN"
+            aria-invalid={
+              supplierGstinStatus.provided && !supplierGstinStatus.valid ? 'true' : undefined
+            }
             value={form.supplierGstin}
             onChange={handleChange('supplierGstin')}
           />
@@ -310,6 +339,116 @@ export function CreateCaseForm({
           )}
         </div>
       </div>
+
+      <details data-optional-details-section>
+        <summary
+          className="field-label"
+          style={{ cursor: 'pointer', userSelect: 'none', padding: '4px 0' }}
+        >
+          Additional References, Contact &amp; Address (optional)
+        </summary>
+        <div className="form-grid" style={{ marginTop: 12 }}>
+          <div className="field-group">
+            <label className="field-label" htmlFor="poRef">
+              Purchase Order Ref (optional)
+            </label>
+            <input
+              id="poRef"
+              type="text"
+              maxLength={30}
+              className="field-input mono"
+              placeholder="e.g., PO-2026-409"
+              aria-invalid={
+                errors.poRef || (poRefStatus.provided && !poRefStatus.valid) ? 'true' : undefined
+              }
+              value={form.poRef}
+              onChange={handleChange('poRef')}
+            />
+            {(errors.poRef || (poRefStatus.provided && !poRefStatus.valid)) && (
+              <span className="field-error" role="alert" data-error-po-ref>
+                {errors.poRef || poRefStatus.error}
+              </span>
+            )}
+          </div>
+
+          <div className="field-group">
+            <label className="field-label" htmlFor="challanRef">
+              Delivery Challan Ref (optional)
+            </label>
+            <input
+              id="challanRef"
+              type="text"
+              maxLength={30}
+              className="field-input mono"
+              placeholder="e.g., DC-2026-108"
+              aria-invalid={
+                errors.challanRef || (challanRefStatus.provided && !challanRefStatus.valid)
+                  ? 'true'
+                  : undefined
+              }
+              value={form.challanRef}
+              onChange={handleChange('challanRef')}
+            />
+            {(errors.challanRef || (challanRefStatus.provided && !challanRefStatus.valid)) && (
+              <span className="field-error" role="alert" data-error-challan-ref>
+                {errors.challanRef || challanRefStatus.error}
+              </span>
+            )}
+          </div>
+
+          <div className="field-group">
+            <label className="field-label" htmlFor="buyerContactName">
+              Buyer Contact Name (optional)
+            </label>
+            <input
+              id="buyerContactName"
+              type="text"
+              maxLength={80}
+              className="field-input"
+              placeholder="e.g., R. K. Nair or Accounts Desk"
+              aria-invalid={
+                errors.buyerContactName ||
+                (buyerContactStatus.provided && !buyerContactStatus.valid)
+                  ? 'true'
+                  : undefined
+              }
+              value={form.buyerContactName}
+              onChange={handleChange('buyerContactName')}
+            />
+            {(errors.buyerContactName ||
+              (buyerContactStatus.provided && !buyerContactStatus.valid)) && (
+              <span className="field-error" role="alert" data-error-buyer-contact>
+                {errors.buyerContactName || buyerContactStatus.error}
+              </span>
+            )}
+          </div>
+
+          <div className="field-group">
+            <label className="field-label" htmlFor="buyerAddress">
+              Buyer Business Address (optional)
+            </label>
+            <input
+              id="buyerAddress"
+              type="text"
+              maxLength={300}
+              className="field-input"
+              placeholder="e.g., Plot 4, Electronic City, Bengaluru"
+              aria-invalid={
+                errors.buyerAddress || (buyerAddressStatus.provided && !buyerAddressStatus.valid)
+                  ? 'true'
+                  : undefined
+              }
+              value={form.buyerAddress}
+              onChange={handleChange('buyerAddress')}
+            />
+            {(errors.buyerAddress || (buyerAddressStatus.provided && !buyerAddressStatus.valid)) && (
+              <span className="field-error" role="alert" data-error-buyer-address>
+                {errors.buyerAddress || buyerAddressStatus.error}
+              </span>
+            )}
+          </div>
+        </div>
+      </details>
 
       {duplicateMatch && (
         <div
