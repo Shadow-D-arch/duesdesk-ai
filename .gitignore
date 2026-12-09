@@ -68,3 +68,10 @@ tmp/
 
 # Vercel local CLI/build artifacts
 .vercel/
+
+# Local AI tooling and design scratch
+.impeccable/
+skills-lock.json
+design-exploration/
+PRODUCT.md
+DESIGN.md
