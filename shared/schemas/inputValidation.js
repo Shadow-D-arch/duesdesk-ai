@@ -626,6 +626,246 @@ export function isSafeOfficialGuidanceUrl(rawUrl) {
   return isSafeHttpsUrl(rawUrl, ALLOWED_OFFICIAL_GUIDANCE_DOMAINS);
 }
 
+export const RECOGNIZED_BUSINESS_WORDS = new Set([
+  'enterprises',
+  'enterprise',
+  'traders',
+  'trading',
+  'industries',
+  'industrial',
+  'manufacturing',
+  'castings',
+  'forgings',
+  'fasteners',
+  'packaging',
+  'logistics',
+  'solutions',
+  'services',
+  'exports',
+  'imports',
+  'agency',
+  'agencies',
+  'associates',
+  'brothers',
+  'motors',
+  'textiles',
+  'mills',
+  'steels',
+  'steel',
+  'metals',
+  'metal',
+  'alloys',
+  'alloy',
+  'plastics',
+  'polymers',
+  'foods',
+  'pharma',
+  'tech',
+  'technology',
+  'technologies',
+  'systems',
+  'engineering',
+  'engineers',
+  'infra',
+  'constructions',
+  'builders',
+  'chemicals',
+  'electronics',
+  'hardware',
+  'tools',
+  'works',
+  'ventures',
+  'group',
+  'corporation',
+  'corp',
+  'limited',
+  'ltd',
+  'private',
+  'pvt',
+  'llp',
+  'company',
+  'co',
+  'store',
+  'stores',
+  'emporium',
+  'distributors',
+  'suppliers',
+  'fabricators',
+  'printers',
+  'consultants',
+  'consultancy',
+  'global',
+  'overseas',
+  'international',
+  'india',
+]);
+
+export const PARTY_PLAUSIBILITY_MESSAGE =
+  'This name looks unusual. Check it against your invoice.';
+export const INVOICE_REF_PLAUSIBILITY_MESSAGE =
+  'This invoice reference looks unusual (shorter than 4 characters or no digits). Check it against your invoice.';
+
+/**
+ * Soft non-blocking plausibility check for Buyer/Supplier company names.
+ * Warns when made of one repeated character, when no word has 3+ letters,
+ * or when total letters < 4. Common real patterns (e.g. "SS Enterprises", "MMM Traders")
+ * with a 3+ letter word and recognized business word do not warn.
+ */
+export function checkPartyNamePlausibility(rawName) {
+  const cleaned = collapseWhitespace(rawName);
+  if (!cleaned) {
+    return { unusual: false, message: null };
+  }
+
+  const tokens = cleaned.split(/[\s.,&'()/-]+/).filter(Boolean);
+  const compactChars = cleaned.replace(/[^\p{L}\p{N}]/gu, '');
+  const totalLetters = (cleaned.match(UNICODE_LETTER_RE) || []).length;
+  const isAllRepeatedChar =
+    compactChars.length > 0 && new Set([...compactChars.toLowerCase()]).size === 1;
+
+  if (isAllRepeatedChar) {
+    return { unusual: true, message: PARTY_PLAUSIBILITY_MESSAGE };
+  }
+
+  const hasWordWith3PlusLetters = tokens.some(
+    (tok) => (tok.match(UNICODE_LETTER_RE) || []).length >= 3
+  );
+  const hasRecognizedBusinessWord = tokens.some((tok) =>
+    RECOGNIZED_BUSINESS_WORDS.has(tok.toLowerCase())
+  );
+
+  if (hasWordWith3PlusLetters && hasRecognizedBusinessWord) {
+    return { unusual: false, message: null };
+  }
+
+  if (!hasWordWith3PlusLetters || totalLetters < 4) {
+    return { unusual: true, message: PARTY_PLAUSIBILITY_MESSAGE };
+  }
+
+  return { unusual: false, message: null };
+}
+
+/**
+ * Soft non-blocking plausibility check for Invoice references.
+ * Warns when shorter than 4 characters or when it contains no digits.
+ */
+export function checkInvoiceRefPlausibility(rawRef) {
+  const trimmed = String(rawRef ?? '').trim();
+  if (!trimmed) {
+    return { unusual: false, message: null };
+  }
+  if (trimmed.length < 4 || !/\d/.test(trimmed)) {
+    return { unusual: true, message: INVOICE_REF_PLAUSIBILITY_MESSAGE };
+  }
+  return { unusual: false, message: null };
+}
+
+export const GSTIN_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+export const GSTIN_FORMAT_RE =
+  /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+export const VALID_GST_STATE_CODES = new Set([
+  ...Array.from({ length: 38 }, (_, idx) => String(idx + 1).padStart(2, '0')),
+  '97',
+]);
+
+/**
+ * Computes the 15th GSTIN check character from the first 14 characters
+ * using the standard GSTN Luhn Mod-36 checksum algorithm.
+ */
+export function computeGstinCheckChar(first14) {
+  if (typeof first14 !== 'string') return null;
+  const upper = first14.trim().toUpperCase();
+  if (upper.length !== 14) return null;
+
+  let total = 0;
+  for (let i = 0; i < 14; i += 1) {
+    const codePoint = GSTIN_CHARS.indexOf(upper[i]);
+    if (codePoint === -1) return null;
+    const factor = i % 2 === 0 ? 1 : 2;
+    const product = codePoint * factor;
+    total += Math.floor(product / 36) + (product % 36);
+  }
+  const remainder = total % 36;
+  const checkIndex = (36 - remainder) % 36;
+  return GSTIN_CHARS[checkIndex];
+}
+
+/**
+ * Pure format/state-code/checksum validator for optional GSTIN inputs.
+ * Normalizes lowercase input to uppercase; never claims registration/active/verified status.
+ */
+export function validateOptionalGstin(raw, label = 'GSTIN') {
+  if (raw === null || raw === undefined) {
+    return { valid: true, provided: false, value: null, statusLabel: null, error: null };
+  }
+  if (typeof raw !== 'string') {
+    return {
+      valid: false,
+      provided: true,
+      value: '',
+      statusLabel: 'GSTIN format looks wrong',
+      error: 'GSTIN format looks wrong',
+    };
+  }
+  if (hasControlOrInvisibleChars(raw)) {
+    return {
+      valid: false,
+      provided: true,
+      value: '',
+      statusLabel: 'GSTIN format looks wrong',
+      error: 'GSTIN format looks wrong',
+    };
+  }
+
+  const normalized = raw.trim().toUpperCase();
+  if (!normalized) {
+    return { valid: true, provided: false, value: null, statusLabel: null, error: null };
+  }
+
+  if (normalized.length !== 15 || !GSTIN_FORMAT_RE.test(normalized)) {
+    return {
+      valid: false,
+      provided: true,
+      value: normalized,
+      statusLabel: 'GSTIN format looks wrong',
+      error: 'GSTIN format looks wrong',
+      reason: `${label} must be 15 characters matching the GSTIN pattern.`,
+    };
+  }
+
+  const stateCode = normalized.slice(0, 2);
+  if (!VALID_GST_STATE_CODES.has(stateCode)) {
+    return {
+      valid: false,
+      provided: true,
+      value: normalized,
+      statusLabel: 'GSTIN format looks wrong',
+      error: 'GSTIN format looks wrong',
+      reason: `${label} state code "${stateCode}" is not a valid GST state/UT code.`,
+    };
+  }
+
+  const expectedCheck = computeGstinCheckChar(normalized.slice(0, 14));
+  if (!expectedCheck || normalized[14] !== expectedCheck) {
+    return {
+      valid: false,
+      provided: true,
+      value: normalized,
+      statusLabel: 'GSTIN format looks wrong',
+      error: 'GSTIN format looks wrong',
+      reason: `${label} check character does not match the GSTIN checksum.`,
+    };
+  }
+
+  return {
+    valid: true,
+    provided: true,
+    value: normalized,
+    statusLabel: 'Format valid',
+    error: null,
+  };
+}
+
 export function findDuplicateCase(cases = [], { buyerName, supplierName, invoiceRef }) {
   const normBuyer = normalizePartyName(buyerName);
   const normSupplier = normalizePartyName(supplierName);

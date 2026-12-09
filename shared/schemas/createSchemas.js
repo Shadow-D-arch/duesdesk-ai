@@ -9,6 +9,7 @@ import {
   MAX_RUPEES_AMOUNT_PAISE,
   validateInvoiceRef,
   validateOptionalEmail,
+  validateOptionalGstin,
   validatePartyName,
 } from './inputValidation.js';
 
@@ -67,6 +68,8 @@ export function createSchemas(z) {
     extractedAmountPaise: z.number().int().nonnegative().nullable().optional(),
     extractedBuyerName: z.string().nullable().optional(),
     extractedSupplierName: z.string().nullable().optional(),
+    extractedBuyerGstin: z.string().nullable().optional(),
+    extractedSupplierGstin: z.string().nullable().optional(),
     extractedInvoiceRef: z.string().nullable().optional(),
     verified: z.boolean().optional(),
     extractStatus: z.string().nullable().optional(),
@@ -181,6 +184,8 @@ export function createSchemas(z) {
     .object({
       buyerName: z.string().optional(),
       supplierName: z.string().optional(),
+      buyerGstin: z.string().nullable().optional(),
+      supplierGstin: z.string().nullable().optional(),
       invoiceRef: z.string().optional(),
       invoiceAmountPaise: z.number().int().positive().optional(),
     })
@@ -196,7 +201,9 @@ export function createSchemas(z) {
     .object({
       buyerName: z.string(),
       buyerEmail: z.string().optional().nullable(),
+      buyerGstin: z.string().optional().nullable(),
       supplierName: z.string(),
+      supplierGstin: z.string().optional().nullable(),
       invoiceRef: z.string(),
       invoiceAmountPaise: z
         .number()
@@ -264,6 +271,24 @@ export function createSchemas(z) {
           message: emailCheck.error,
         });
       }
+
+      const buyerGstinCheck = validateOptionalGstin(val.buyerGstin, 'Buyer GSTIN');
+      if (!buyerGstinCheck.valid) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['buyerGstin'],
+          message: buyerGstinCheck.error,
+        });
+      }
+
+      const supplierGstinCheck = validateOptionalGstin(val.supplierGstin, 'Supplier GSTIN');
+      if (!supplierGstinCheck.valid) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['supplierGstin'],
+          message: supplierGstinCheck.error,
+        });
+      }
     })
     .transform((val) => ({
       ...val,
@@ -271,6 +296,8 @@ export function createSchemas(z) {
       supplierName: validatePartyName(val.supplierName, 'Supplier company').value,
       invoiceRef: validateInvoiceRef(val.invoiceRef).value,
       buyerEmail: validateOptionalEmail(val.buyerEmail).value,
+      buyerGstin: validateOptionalGstin(val.buyerGstin, 'Buyer GSTIN').value,
+      supplierGstin: validateOptionalGstin(val.supplierGstin, 'Supplier GSTIN').value,
     }));
 
   const CaseRecordSchema = z.object({
@@ -279,7 +306,9 @@ export function createSchemas(z) {
     syntheticTag: z.string().nullable().optional(),
     buyerName: z.string().min(1),
     buyerEmail: z.string().optional().nullable(),
+    buyerGstin: z.string().nullable().optional(),
     supplierName: z.string().min(1),
+    supplierGstin: z.string().nullable().optional(),
     invoiceRef: z.string().min(1),
     invoiceDate: z.string().nullable(),
     dueDate: z.string().nullable(),
@@ -314,7 +343,9 @@ export function createSchemas(z) {
     syntheticTag: z.string().nullable().optional(),
     buyerName: z.string().min(1),
     buyerEmail: z.string().nullable().optional(),
+    buyerGstin: z.string().nullable().optional(),
     supplierName: z.string().min(1),
+    supplierGstin: z.string().nullable().optional(),
     invoiceRef: z.string().min(1),
     invoiceDate: z.string().nullable().optional(),
     dueDate: z.string().nullable().optional(),

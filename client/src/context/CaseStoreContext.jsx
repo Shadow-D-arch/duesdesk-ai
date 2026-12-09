@@ -58,7 +58,9 @@ export function CaseStoreProvider({ children }) {
       title: `${input.buyerName} · ${input.invoiceRef}`,
       buyerName: input.buyerName,
       buyerEmail: input.buyerEmail || null,
+      buyerGstin: input.buyerGstin || null,
       supplierName: input.supplierName,
+      supplierGstin: input.supplierGstin || null,
       invoiceRef: input.invoiceRef,
       invoiceDate: input.invoiceDate || null,
       dueDate: input.dueDate || null,
@@ -66,6 +68,8 @@ export function CaseStoreProvider({ children }) {
       enteredDetails: {
         buyerName: input.buyerName,
         supplierName: input.supplierName,
+        buyerGstin: input.buyerGstin || null,
+        supplierGstin: input.supplierGstin || null,
         invoiceRef: input.invoiceRef,
         invoiceAmountPaise: input.invoiceAmountPaise,
       },

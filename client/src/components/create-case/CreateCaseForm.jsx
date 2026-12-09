@@ -1,8 +1,11 @@
 import { useState } from 'react';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { formatINR } from '@shared/constants/money.js';
 import {
+  checkInvoiceRefPlausibility,
+  checkPartyNamePlausibility,
   findDuplicateCase,
+  validateOptionalGstin,
   validateRupeeAmountInput,
 } from '@shared/schemas/inputValidation.js';
 import { CreateCaseInputSchema } from '../../schemas/index.js';
@@ -16,6 +19,8 @@ export function CreateCaseForm({
   const [form, setForm] = useState({
     buyerName: '',
     supplierName: '',
+    supplierGstin: '',
+    buyerGstin: '',
     invoiceRef: '',
     invoiceAmountRupees: '',
   });
@@ -26,6 +31,12 @@ export function CreateCaseForm({
     label: 'Claimed amount',
   });
   const parsedPaise = liveAmount.valid ? liveAmount.paise : null;
+
+  const buyerPlausibility = checkPartyNamePlausibility(form.buyerName);
+  const supplierPlausibility = checkPartyNamePlausibility(form.supplierName);
+  const invoiceRefPlausibility = checkInvoiceRefPlausibility(form.invoiceRef);
+  const supplierGstinStatus = validateOptionalGstin(form.supplierGstin, 'Supplier GSTIN');
+  const buyerGstinStatus = validateOptionalGstin(form.buyerGstin, 'Buyer GSTIN');
 
   function handleChange(field) {
     return (e) => {
@@ -45,7 +56,9 @@ export function CreateCaseForm({
       const partial = CreateCaseInputSchema.safeParse({
         buyerName: form.buyerName,
         buyerEmail: null,
+        buyerGstin: form.buyerGstin || null,
         supplierName: form.supplierName,
+        supplierGstin: form.supplierGstin || null,
         invoiceRef: form.invoiceRef,
         invoiceAmountPaise: 100,
         invoiceDate: null,
@@ -68,7 +81,9 @@ export function CreateCaseForm({
     const parsed = CreateCaseInputSchema.safeParse({
       buyerName: form.buyerName,
       buyerEmail: null,
+      buyerGstin: form.buyerGstin || null,
       supplierName: form.supplierName,
+      supplierGstin: form.supplierGstin || null,
       invoiceRef: form.invoiceRef,
       invoiceAmountPaise: amountCheck.paise,
       invoiceDate: null,
@@ -137,6 +152,12 @@ export function CreateCaseForm({
               {errors.buyerName}
             </span>
           )}
+          {!errors.buyerName && buyerPlausibility.unusual && (
+            <span className="field-warning" role="note" data-warning-buyer>
+              <AlertTriangle size={13} aria-hidden="true" />
+              <span>{buyerPlausibility.message}</span>
+            </span>
+          )}
         </div>
 
         <div className="field-group">
@@ -157,6 +178,84 @@ export function CreateCaseForm({
               {errors.supplierName}
             </span>
           )}
+          {!errors.supplierName && supplierPlausibility.unusual && (
+            <span className="field-warning" role="note" data-warning-supplier>
+              <AlertTriangle size={13} aria-hidden="true" />
+              <span>{supplierPlausibility.message}</span>
+            </span>
+          )}
+        </div>
+
+        <div className="field-group">
+          <label className="field-label" htmlFor="buyerGstin">
+            Buyer GSTIN (optional)
+          </label>
+          <input
+            id="buyerGstin"
+            type="text"
+            maxLength={15}
+            className="field-input mono"
+            placeholder="e.g., 15-character GSTIN"
+            value={form.buyerGstin}
+            onChange={handleChange('buyerGstin')}
+          />
+          {buyerGstinStatus.provided && (
+            <span
+              className={`gstin-status ${
+                buyerGstinStatus.valid ? 'gstin-status--valid' : 'gstin-status--invalid'
+              }`}
+              role={buyerGstinStatus.valid ? 'status' : 'alert'}
+              data-gstin-status-buyer
+            >
+              {buyerGstinStatus.valid ? (
+                <CheckCircle2 size={13} aria-hidden="true" />
+              ) : (
+                <AlertTriangle size={13} aria-hidden="true" />
+              )}
+              <span>{buyerGstinStatus.statusLabel}</span>
+            </span>
+          )}
+          {buyerGstinStatus.provided && buyerGstinStatus.valid && (
+            <span className="field-hint">
+              Checks 15-character format, state code, and check character only.
+            </span>
+          )}
+        </div>
+
+        <div className="field-group">
+          <label className="field-label" htmlFor="supplierGstin">
+            Supplier GSTIN (optional)
+          </label>
+          <input
+            id="supplierGstin"
+            type="text"
+            maxLength={15}
+            className="field-input mono"
+            placeholder="e.g., 15-character GSTIN"
+            value={form.supplierGstin}
+            onChange={handleChange('supplierGstin')}
+          />
+          {supplierGstinStatus.provided && (
+            <span
+              className={`gstin-status ${
+                supplierGstinStatus.valid ? 'gstin-status--valid' : 'gstin-status--invalid'
+              }`}
+              role={supplierGstinStatus.valid ? 'status' : 'alert'}
+              data-gstin-status-supplier
+            >
+              {supplierGstinStatus.valid ? (
+                <CheckCircle2 size={13} aria-hidden="true" />
+              ) : (
+                <AlertTriangle size={13} aria-hidden="true" />
+              )}
+              <span>{supplierGstinStatus.statusLabel}</span>
+            </span>
+          )}
+          {supplierGstinStatus.provided && supplierGstinStatus.valid && (
+            <span className="field-hint">
+              Checks 15-character format, state code, and check character only.
+            </span>
+          )}
         </div>
 
         <div className="field-group">
@@ -175,6 +274,12 @@ export function CreateCaseForm({
           {errors.invoiceRef && (
             <span className="field-error" role="alert" data-error-invoice-ref>
               {errors.invoiceRef}
+            </span>
+          )}
+          {!errors.invoiceRef && invoiceRefPlausibility.unusual && (
+            <span className="field-warning" role="note" data-warning-invoice-ref>
+              <AlertTriangle size={13} aria-hidden="true" />
+              <span>{invoiceRefPlausibility.message}</span>
             </span>
           )}
         </div>

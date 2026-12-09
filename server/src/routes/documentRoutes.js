@@ -13,7 +13,11 @@ import {
 } from '../../../shared/schemas/inputValidation.js';
 import { env } from '../config/env.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
-import { extractDocumentBatch } from '../services/documentExtractor.js';
+import {
+  extractDocumentBatch,
+  extractPdfTextFromBuffer,
+} from '../services/documentExtractor.js';
+import { enrichExtractedDocumentsWithGstins } from '../services/gstinExtractor.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -158,13 +162,19 @@ export function createDocumentRouter({
         });
       }
 
-      const documents = await extractDocumentBatch({
+      const rawDocuments = await extractDocumentBatch({
         files: sanitizedFiles,
         envConfig,
         fetchImpl,
         extractTextFn,
         logger,
         concurrency: 2,
+      });
+
+      const documents = await enrichExtractedDocumentsWithGstins({
+        documents: rawDocuments,
+        files: sanitizedFiles,
+        extractTextFn: extractTextFn || extractPdfTextFromBuffer,
       });
 
       const tooManyPagesDoc = documents.find(

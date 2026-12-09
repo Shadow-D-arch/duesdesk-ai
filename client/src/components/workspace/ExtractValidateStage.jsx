@@ -189,8 +189,11 @@ export function ExtractValidateStage({
             <div>
               <strong style={{ fontSize: 13.5 }}>Case details check</strong>
               <div className="field-hint">
-                Compares your entered Buyer, Supplier, Invoice Ref &amp; Claimed Amount against{' '}
-                <strong>{caseCheck.comparedAmountLabel}</strong>.
+                Compares your entered Buyer, Supplier, Invoice Ref, Claimed Amount
+                {caseCheck.rows.some((r) => r.key === 'buyerGstin' || r.key === 'supplierGstin')
+                  ? ', and entered GSTIN(s)'
+                  : ''}{' '}
+                against <strong>{caseCheck.comparedAmountLabel}</strong>.
               </div>
             </div>
             <span
