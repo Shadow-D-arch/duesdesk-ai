@@ -75,3 +75,6 @@ skills-lock.json
 design-exploration/
 PRODUCT.md
 DESIGN.md
+
+# Private AI extraction prompt override
+server/config/private-extraction-prompt.js

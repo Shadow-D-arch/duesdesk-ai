@@ -135,7 +135,7 @@ npm.cmd run build
 | Client (`client/.env`, optional) | `VITE_API_BASE_URL` | Overrides API base path (defaults to `/api`) |
 | Client (`client/.env`, optional) | `VITE_USE_MOCK` | Forces browser mock extraction mode when set to `true` (`false` by default) |
 
-Never place `NVIDIA_*` or `OLOSTEP_*` credentials in `client/` files or commit `.env` files.
+Never place `NVIDIA_*` or `OLOSTEP_*` credentials in `client/` files or commit `.env` files. An optional private extraction prompt override is supported; the public default prompt is included.
 
 ---
 
