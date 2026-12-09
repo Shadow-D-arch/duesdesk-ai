@@ -147,35 +147,121 @@ export function validatePartyName(raw, label = 'Company name') {
       error: `${label} must include at least 2 letters.`,
     };
   }
+  const plausibility = checkPartyNamePlausibility(cleaned, label);
+  if (plausibility.unusual) {
+    return {
+      valid: false,
+      value: cleaned,
+      error: plausibility.blockingError || plausibility.message,
+    };
+  }
   return { valid: true, value: cleaned, error: null };
 }
 
-export function validateInvoiceRef(raw) {
+export function validateDocumentReference(
+  raw,
+  {
+    required = false,
+    minLength = 4,
+    maxLength = 30,
+    requireDigit = true,
+    preserveCase = false,
+    label = 'Document reference',
+  } = {}
+) {
+  if (raw === null || raw === undefined || (typeof raw === 'string' && raw.trim() === '')) {
+    if (!required) {
+      return { valid: true, provided: false, value: null, error: null };
+    }
+    return {
+      valid: false,
+      provided: false,
+      value: '',
+      error: `${label} is required.`,
+    };
+  }
   if (typeof raw !== 'string') {
     return {
       valid: false,
+      provided: true,
       value: '',
-      error: 'Invoice reference is required.',
+      error: `${label} must be text.`,
     };
   }
   if (hasControlOrInvisibleChars(raw)) {
     return {
       valid: false,
+      provided: true,
       value: '',
-      error: 'Invoice reference contains unsupported control or invisible characters.',
+      error: `${label} contains unsupported control or invisible characters.`,
     };
   }
 
   const trimmed = raw.trim();
-  if (!INVOICE_REF_RE.test(trimmed)) {
+  const allowedRe = new RegExp(`^[A-Za-z0-9_\\-/]{3,${maxLength}}$`);
+  if (!allowedRe.test(trimmed)) {
     return {
       valid: false,
+      provided: true,
       value: trimmed,
-      error:
-        'Invoice reference can only contain letters, numbers, - _ / and must be 3-30 characters.',
+      error: `${label} can only contain letters, numbers, - _ / and must be ${minLength}-${maxLength} characters.`,
     };
   }
-  return { valid: true, value: trimmed.toUpperCase(), error: null };
+
+  const plausibility = checkDocumentRefPlausibility(trimmed, {
+    minLength,
+    requireDigit,
+    label,
+  });
+  if (plausibility.unusual) {
+    return {
+      valid: false,
+      provided: true,
+      value: trimmed,
+      error: plausibility.blockingError || plausibility.message,
+    };
+  }
+
+  return {
+    valid: true,
+    provided: true,
+    value: preserveCase ? trimmed : trimmed.toUpperCase(),
+    error: null,
+  };
+}
+
+export function validateInvoiceRef(raw) {
+  const res = validateDocumentReference(raw, {
+    required: true,
+    minLength: 4,
+    maxLength: 30,
+    requireDigit: true,
+    preserveCase: false,
+    label: 'Invoice reference',
+  });
+  return { valid: res.valid, value: res.value, error: res.error };
+}
+
+export function validateOptionalPoRef(raw) {
+  return validateDocumentReference(raw, {
+    required: false,
+    minLength: 4,
+    maxLength: 30,
+    requireDigit: true,
+    preserveCase: false,
+    label: 'Purchase order reference',
+  });
+}
+
+export function validateOptionalChallanRef(raw) {
+  return validateDocumentReference(raw, {
+    required: false,
+    minLength: 4,
+    maxLength: 30,
+    requireDigit: true,
+    preserveCase: false,
+    label: 'Delivery challan reference',
+  });
 }
 
 export function validatePaymentReference(raw) {
@@ -186,24 +272,15 @@ export function validatePaymentReference(raw) {
       error: 'Enter UTR / remittance reference number.',
     };
   }
-  if (hasControlOrInvisibleChars(raw)) {
-    return {
-      valid: false,
-      value: '',
-      error: 'Payment reference contains unsupported control or invisible characters.',
-    };
-  }
-
-  const trimmed = raw.trim();
-  if (!PAYMENT_REF_RE.test(trimmed)) {
-    return {
-      valid: false,
-      value: trimmed,
-      error:
-        'Payment reference can only contain letters, numbers, - _ / and must be 3-40 characters.',
-    };
-  }
-  return { valid: true, value: trimmed, error: null };
+  const res = validateDocumentReference(raw, {
+    required: true,
+    minLength: 4,
+    maxLength: 40,
+    requireDigit: false,
+    preserveCase: true,
+    label: 'Payment reference',
+  });
+  return { valid: res.valid, value: res.value, error: res.error };
 }
 
 export function validateRupeeAmountInput(
@@ -552,14 +629,23 @@ export function validateExtractedFieldByType(field, rawValue) {
     ['payment_reference', 'invoice_number', 'po_number', 'challan_number'].includes(key) ||
     /\b(?:reference|ref|number|utr)\b/.test(label)
   ) {
-    if (!PAYMENT_REF_RE.test(str)) {
+    const isPaymentRef = key === 'payment_reference' || /\butr\b|\bpayment\b/.test(label);
+    const refCheck = validateDocumentReference(str, {
+      required: true,
+      minLength: 4,
+      maxLength: 40,
+      requireDigit: !isPaymentRef,
+      preserveCase: isPaymentRef,
+      label: field?.label || 'Reference',
+    });
+    if (!refCheck.valid) {
       return {
         valid: false,
         value: null,
-        error: `${field?.label || 'Reference'} can only contain letters, numbers, - _ / and must be 3-40 characters.`,
+        error: refCheck.error,
       };
     }
-    return { valid: true, value: str, error: null };
+    return { valid: true, value: refCheck.value, error: null };
   }
 
   const maxLen = /remark|note|term/.test(`${key} ${label}`) ? MAX_FREE_TEXT_LENGTH : 200;
@@ -624,6 +710,529 @@ export function isSafeHttpsUrl(rawUrl, allowedDomains = null) {
 
 export function isSafeOfficialGuidanceUrl(rawUrl) {
   return isSafeHttpsUrl(rawUrl, ALLOWED_OFFICIAL_GUIDANCE_DOMAINS);
+}
+
+export const RECOGNIZED_BUSINESS_WORDS = new Set([
+  'enterprises',
+  'enterprise',
+  'traders',
+  'trading',
+  'industries',
+  'industrial',
+  'manufacturing',
+  'castings',
+  'forgings',
+  'fasteners',
+  'packaging',
+  'logistics',
+  'solutions',
+  'services',
+  'exports',
+  'imports',
+  'agency',
+  'agencies',
+  'associates',
+  'brothers',
+  'motors',
+  'textiles',
+  'mills',
+  'steels',
+  'steel',
+  'metals',
+  'metal',
+  'alloys',
+  'alloy',
+  'plastics',
+  'polymers',
+  'foods',
+  'pharma',
+  'tech',
+  'technology',
+  'technologies',
+  'systems',
+  'engineering',
+  'engineers',
+  'infra',
+  'constructions',
+  'builders',
+  'chemicals',
+  'electronics',
+  'hardware',
+  'tools',
+  'works',
+  'ventures',
+  'group',
+  'corporation',
+  'corp',
+  'limited',
+  'ltd',
+  'private',
+  'pvt',
+  'llp',
+  'company',
+  'co',
+  'store',
+  'stores',
+  'emporium',
+  'distributors',
+  'suppliers',
+  'fabricators',
+  'printers',
+  'consultants',
+  'consultancy',
+  'global',
+  'overseas',
+  'international',
+  'india',
+]);
+
+export const PARTY_PLAUSIBILITY_MESSAGE =
+  'This name looks unusual. Check it against your invoice.';
+export const INVOICE_REF_PLAUSIBILITY_MESSAGE =
+  'This invoice reference looks unusual (shorter than 4 characters, placeholder text, or missing digits). Check it against your invoice.';
+
+export const STRICT_PLACEHOLDER_WORDS = new Set([
+  'dummy',
+  'placeholder',
+  'fake',
+  'asdf',
+  'asdfgh',
+  'qwerty',
+  'zxcvbn',
+  'foo',
+  'bar',
+  'baz',
+  'xxx',
+  'xxxx',
+  'xxxxx',
+]);
+
+export const CONTEXTUAL_PLACEHOLDER_WORDS = new Set([
+  ...STRICT_PLACEHOLDER_WORDS,
+  'test',
+  'testing',
+  'sample',
+  'none',
+  'null',
+  'nil',
+  'na',
+  'temp',
+  'tbd',
+  'unknown',
+  'xyz',
+  'admin',
+  'user',
+]);
+
+const LEGAL_ONLY_SUFFIXES = new Set([
+  'pvt',
+  'private',
+  'ltd',
+  'limited',
+  'llp',
+  'co',
+  'company',
+  'inc',
+  'corp',
+  'corporation',
+]);
+
+const REPEATED_MULTI_CHAR_TOKEN_RE = /^([\p{L}\p{N}])\1+$/u;
+const CONTACT_NAME_ALLOWED_RE = /^[\p{L}\p{M} .'-]+$/u;
+
+export function isSingleRepeatedChar(raw) {
+  const cleaned = collapseWhitespace(raw);
+  if (!cleaned) return false;
+  const compact = cleaned.replace(/[^\p{L}\p{N}]/gu, '');
+  return compact.length > 0 && new Set([...compact.toLowerCase()]).size === 1;
+}
+
+export function checkPartyNamePlausibility(rawName, label = 'Company name') {
+  const cleaned = collapseWhitespace(rawName);
+  if (!cleaned) {
+    return { unusual: false, message: null, blockingError: null };
+  }
+
+  const tokens = cleaned.split(/[\s.,&'()/-]+/).filter(Boolean);
+  const lowerTokens = tokens.map((t) => t.toLowerCase());
+  const totalLetters = (cleaned.match(UNICODE_LETTER_RE) || []).length;
+
+  if (isSingleRepeatedChar(cleaned)) {
+    return {
+      unusual: true,
+      message: PARTY_PLAUSIBILITY_MESSAGE,
+      blockingError: `${label} cannot be made of one repeated character (such as "${cleaned}"). Enter the real business name from your invoice.`,
+    };
+  }
+
+  if (lowerTokens.some((tok) => STRICT_PLACEHOLDER_WORDS.has(tok))) {
+    return {
+      unusual: true,
+      message: PARTY_PLAUSIBILITY_MESSAGE,
+      blockingError: `${label} looks like placeholder text ("${cleaned}"). Enter the real business name from your invoice.`,
+    };
+  }
+
+  const nonLegalTokens = lowerTokens.filter((tok) => !LEGAL_ONLY_SUFFIXES.has(tok));
+  if (
+    nonLegalTokens.length > 0 &&
+    nonLegalTokens.every(
+      (tok) =>
+        CONTEXTUAL_PLACEHOLDER_WORDS.has(tok) ||
+        (tok.length >= 2 && REPEATED_MULTI_CHAR_TOKEN_RE.test(tok))
+    )
+  ) {
+    return {
+      unusual: true,
+      message: PARTY_PLAUSIBILITY_MESSAGE,
+      blockingError: `${label} looks like placeholder text ("${cleaned}"). Enter the real business name from your invoice.`,
+    };
+  }
+
+  const hasWordWith3PlusLetters = tokens.some(
+    (tok) => (tok.match(UNICODE_LETTER_RE) || []).length >= 3
+  );
+  const hasRecognizedBusinessWord = lowerTokens.some((tok) =>
+    RECOGNIZED_BUSINESS_WORDS.has(tok)
+  );
+
+  if (hasWordWith3PlusLetters && hasRecognizedBusinessWord) {
+    return { unusual: false, message: null, blockingError: null };
+  }
+
+  if (!hasWordWith3PlusLetters || totalLetters < 4) {
+    return {
+      unusual: true,
+      message: PARTY_PLAUSIBILITY_MESSAGE,
+      blockingError: `${label} must include at least 4 letters and a 3+ letter word (e.g., "SS Enterprises" or "Acme Forgings").`,
+    };
+  }
+
+  return { unusual: false, message: null, blockingError: null };
+}
+
+export function checkDocumentRefPlausibility(
+  rawRef,
+  { minLength = 4, requireDigit = true, label = 'Document reference' } = {}
+) {
+  const trimmed = String(rawRef ?? '').trim();
+  if (!trimmed) {
+    return { unusual: false, message: null, blockingError: null };
+  }
+
+  if (isSingleRepeatedChar(trimmed)) {
+    return {
+      unusual: true,
+      message: `${label} looks unusual (repeated character "${trimmed}"). Check it against your document.`,
+      blockingError: `${label} cannot be repeated identical characters (such as "${trimmed}"). Enter the real identifier (e.g., INV-2026-0901).`,
+    };
+  }
+
+  const segments = trimmed
+    .split(/[-_/]+/)
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  const compactLower = trimmed.replace(/[-_/]/g, '').toLowerCase();
+
+  if (
+    CONTEXTUAL_PLACEHOLDER_WORDS.has(compactLower) ||
+    segments.some(
+      (seg) =>
+        STRICT_PLACEHOLDER_WORDS.has(seg) ||
+        seg === 'test' ||
+        seg === 'testing' ||
+        seg === 'sample' ||
+        seg === 'temp'
+    ) ||
+    (segments.length > 0 && segments.every((seg) => CONTEXTUAL_PLACEHOLDER_WORDS.has(seg)))
+  ) {
+    return {
+      unusual: true,
+      message: `${label} looks like placeholder text. Check it against your document.`,
+      blockingError: `${label} looks like placeholder text ("${trimmed}"). Enter a real identifier (e.g., INV-2026-0901).`,
+    };
+  }
+
+  if (trimmed.length < minLength || (requireDigit && !/\d/.test(trimmed))) {
+    const fallbackMessage =
+      label === 'Invoice reference'
+        ? INVOICE_REF_PLAUSIBILITY_MESSAGE
+        : `${label} must be at least ${minLength} characters${requireDigit ? ' and include at least one digit' : ''}.`;
+    return {
+      unusual: true,
+      message: fallbackMessage,
+      blockingError: `${label} must be at least ${minLength} characters${requireDigit ? ' and include a digit (e.g., INV-2026-0901)' : ''}.`,
+    };
+  }
+
+  return { unusual: false, message: null, blockingError: null };
+}
+
+/**
+ * Backwards-compatible wrapper for Invoice reference plausibility checks.
+ */
+export function checkInvoiceRefPlausibility(rawRef) {
+  return checkDocumentRefPlausibility(rawRef, {
+    minLength: 4,
+    requireDigit: true,
+    label: 'Invoice reference',
+  });
+}
+
+/**
+ * Pure validator for optional Contact names (allows genuine initials like "R. K." or "Om",
+ * rejects repeated placeholder letters, placeholder words, and digits).
+ */
+export function validateOptionalContactName(raw, label = 'Contact name') {
+  if (raw === null || raw === undefined) {
+    return { valid: true, provided: false, value: null, error: null };
+  }
+  if (typeof raw !== 'string') {
+    return { valid: false, provided: true, value: '', error: `${label} must be text.` };
+  }
+  if (hasControlOrInvisibleChars(raw)) {
+    return {
+      valid: false,
+      provided: true,
+      value: '',
+      error: `${label} contains unsupported control or invisible characters.`,
+    };
+  }
+
+  const cleaned = collapseWhitespace(raw);
+  if (!cleaned) {
+    return { valid: true, provided: false, value: null, error: null };
+  }
+  if (cleaned.length < 2 || cleaned.length > 80) {
+    return {
+      valid: false,
+      provided: true,
+      value: cleaned,
+      error: `${label} must be between 2 and 80 characters (or leave blank).`,
+    };
+  }
+  if (!CONTACT_NAME_ALLOWED_RE.test(cleaned)) {
+    return {
+      valid: false,
+      provided: true,
+      value: cleaned,
+      error: `${label} can only contain letters, spaces, periods, hyphens, and apostrophes.`,
+    };
+  }
+
+  const letters = cleaned.match(UNICODE_LETTER_RE) || [];
+  if (letters.length < 2) {
+    return {
+      valid: false,
+      provided: true,
+      value: cleaned,
+      error: `${label} must include at least 2 letters (e.g., "R. K." or "Om").`,
+    };
+  }
+
+  if (isSingleRepeatedChar(cleaned)) {
+    return {
+      valid: false,
+      provided: true,
+      value: cleaned,
+      error: `${label} cannot be repeated identical letters ("${cleaned}"). Enter a real name or leave blank.`,
+    };
+  }
+
+  const tokens = cleaned
+    .split(/[\s.'-]+/)
+    .map((t) => t.trim().toLowerCase())
+    .filter(Boolean);
+  const compactLower = cleaned.replace(/[^\p{L}]/gu, '').toLowerCase();
+  if (
+    CONTEXTUAL_PLACEHOLDER_WORDS.has(compactLower) ||
+    tokens.some((tok) => STRICT_PLACEHOLDER_WORDS.has(tok)) ||
+    (tokens.length > 0 && tokens.every((tok) => CONTEXTUAL_PLACEHOLDER_WORDS.has(tok)))
+  ) {
+    return {
+      valid: false,
+      provided: true,
+      value: cleaned,
+      error: `${label} looks like placeholder text ("${cleaned}"). Enter a real contact name or leave blank.`,
+    };
+  }
+
+  return { valid: true, provided: true, value: cleaned, error: null };
+}
+
+/**
+ * Pure validator for optional business addresses (allows legitimate short addresses like "Plot 4, Pune",
+ * rejects meaningless repeated-char strings, numeric-only inputs, and placeholder words).
+ */
+export function validateOptionalAddress(raw, label = 'Address') {
+  if (raw === null || raw === undefined) {
+    return { valid: true, provided: false, value: null, error: null };
+  }
+  if (typeof raw !== 'string') {
+    return { valid: false, provided: true, value: '', error: `${label} must be text.` };
+  }
+  if (hasControlOrInvisibleChars(raw)) {
+    return {
+      valid: false,
+      provided: true,
+      value: '',
+      error: `${label} contains unsupported control or invisible characters.`,
+    };
+  }
+
+  const cleaned = collapseWhitespace(raw);
+  if (!cleaned) {
+    return { valid: true, provided: false, value: null, error: null };
+  }
+  if (cleaned.length > 300) {
+    return {
+      valid: false,
+      provided: true,
+      value: cleaned,
+      error: `${label} must be 300 characters or fewer.`,
+    };
+  }
+
+  const nonSpace = cleaned.replace(/\s+/g, '');
+  const letters = cleaned.match(UNICODE_LETTER_RE) || [];
+  if (nonSpace.length < 5 || letters.length < 4 || isSingleRepeatedChar(cleaned)) {
+    return {
+      valid: false,
+      provided: true,
+      value: cleaned,
+      error: `${label} looks incomplete or like placeholder text. Enter a street, locality, or city (or leave blank).`,
+    };
+  }
+
+  const tokens = cleaned
+    .split(/[\s.,&'()/#-]+/)
+    .map((t) => t.trim().toLowerCase())
+    .filter(Boolean);
+  const meaningfulTokens = tokens.filter((t) => t !== 'address' && t !== 'addr');
+  if (
+    tokens.some((tok) => STRICT_PLACEHOLDER_WORDS.has(tok)) ||
+    (meaningfulTokens.length > 0 &&
+      meaningfulTokens.every(
+        (tok) =>
+          CONTEXTUAL_PLACEHOLDER_WORDS.has(tok) ||
+          (tok.length >= 2 && REPEATED_MULTI_CHAR_TOKEN_RE.test(tok))
+      ))
+  ) {
+    return {
+      valid: false,
+      provided: true,
+      value: cleaned,
+      error: `${label} looks like placeholder text ("${cleaned}"). Enter a real address or leave blank.`,
+    };
+  }
+
+  return { valid: true, provided: true, value: cleaned, error: null };
+}
+
+export const GSTIN_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+export const GSTIN_FORMAT_RE =
+  /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+export const VALID_GST_STATE_CODES = new Set([
+  ...Array.from({ length: 38 }, (_, idx) => String(idx + 1).padStart(2, '0')),
+  '97',
+]);
+
+/**
+ * Computes the 15th GSTIN check character from the first 14 characters
+ * using the standard GSTN Luhn Mod-36 checksum algorithm.
+ */
+export function computeGstinCheckChar(first14) {
+  if (typeof first14 !== 'string') return null;
+  const upper = first14.trim().toUpperCase();
+  if (upper.length !== 14) return null;
+
+  let total = 0;
+  for (let i = 0; i < 14; i += 1) {
+    const codePoint = GSTIN_CHARS.indexOf(upper[i]);
+    if (codePoint === -1) return null;
+    const factor = i % 2 === 0 ? 1 : 2;
+    const product = codePoint * factor;
+    total += Math.floor(product / 36) + (product % 36);
+  }
+  const remainder = total % 36;
+  const checkIndex = (36 - remainder) % 36;
+  return GSTIN_CHARS[checkIndex];
+}
+
+/**
+ * Pure format/state-code/checksum validator for optional GSTIN inputs.
+ * Normalizes lowercase input to uppercase; never claims registration/active/verified status.
+ */
+export function validateOptionalGstin(raw, label = 'GSTIN') {
+  if (raw === null || raw === undefined) {
+    return { valid: true, provided: false, value: null, statusLabel: null, error: null };
+  }
+  if (typeof raw !== 'string') {
+    return {
+      valid: false,
+      provided: true,
+      value: '',
+      statusLabel: 'GSTIN format looks wrong',
+      error: 'GSTIN format looks wrong',
+    };
+  }
+  if (hasControlOrInvisibleChars(raw)) {
+    return {
+      valid: false,
+      provided: true,
+      value: '',
+      statusLabel: 'GSTIN format looks wrong',
+      error: 'GSTIN format looks wrong',
+    };
+  }
+
+  const normalized = raw.trim().toUpperCase();
+  if (!normalized) {
+    return { valid: true, provided: false, value: null, statusLabel: null, error: null };
+  }
+
+  if (normalized.length !== 15 || !GSTIN_FORMAT_RE.test(normalized)) {
+    return {
+      valid: false,
+      provided: true,
+      value: normalized,
+      statusLabel: 'GSTIN format looks wrong',
+      error: 'GSTIN format looks wrong',
+      reason: `${label} must be 15 characters matching the GSTIN pattern.`,
+    };
+  }
+
+  const stateCode = normalized.slice(0, 2);
+  if (!VALID_GST_STATE_CODES.has(stateCode)) {
+    return {
+      valid: false,
+      provided: true,
+      value: normalized,
+      statusLabel: 'GSTIN format looks wrong',
+      error: 'GSTIN format looks wrong',
+      reason: `${label} state code "${stateCode}" is not a valid GST state/UT code.`,
+    };
+  }
+
+  const expectedCheck = computeGstinCheckChar(normalized.slice(0, 14));
+  if (!expectedCheck || normalized[14] !== expectedCheck) {
+    return {
+      valid: false,
+      provided: true,
+      value: normalized,
+      statusLabel: 'GSTIN format looks wrong',
+      error: 'GSTIN format looks wrong',
+      reason: `${label} check character does not match the GSTIN checksum.`,
+    };
+  }
+
+  return {
+    valid: true,
+    provided: true,
+    value: normalized,
+    statusLabel: 'Format valid',
+    error: null,
+  };
 }
 
 export function findDuplicateCase(cases = [], { buyerName, supplierName, invoiceRef }) {

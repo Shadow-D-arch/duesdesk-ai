@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { checkCaseEvidence } from '@shared/engines/evidenceChecker.js';
 import { reconcileCaseDocuments } from '@shared/engines/reconciliationEngine.js';
+import { CreateCaseInputSchema } from '../schemas/index.js';
 import { api } from '../services/api.js';
 import { nowLocalTimestamp, todayLocalISO } from '../utils/localDate.js';
 import { normalizeCaseRecordForV2 } from '../utils/caseTracking.js';
@@ -49,36 +50,53 @@ export function CaseStoreProvider({ children }) {
   }, []);
 
   const createCase = useCallback(async (input) => {
+    const validated = CreateCaseInputSchema.parse(input);
     const newId = `case-${Date.now().toString(36)}`;
     const nowIso = nowLocalTimestamp();
     const createdDate = todayLocalISO();
     const record = normalizeCaseRecordForV2({
       id: newId,
       syntheticTag: null,
-      title: `${input.buyerName} · ${input.invoiceRef}`,
-      buyerName: input.buyerName,
-      buyerEmail: input.buyerEmail || null,
-      supplierName: input.supplierName,
-      invoiceRef: input.invoiceRef,
-      invoiceDate: input.invoiceDate || null,
-      dueDate: input.dueDate || null,
+      title: `${validated.buyerName} · ${validated.invoiceRef}`,
+      buyerName: validated.buyerName,
+      buyerEmail: validated.buyerEmail || null,
+      buyerGstin: validated.buyerGstin || null,
+      buyerContactName: validated.buyerContactName || null,
+      buyerAddress: validated.buyerAddress || null,
+      supplierName: validated.supplierName,
+      supplierGstin: validated.supplierGstin || null,
+      supplierContactName: validated.supplierContactName || null,
+      supplierAddress: validated.supplierAddress || null,
+      invoiceRef: validated.invoiceRef,
+      poRef: validated.poRef || null,
+      challanRef: validated.challanRef || null,
+      invoiceDate: validated.invoiceDate || null,
+      dueDate: validated.dueDate || null,
       createdAt: createdDate,
       enteredDetails: {
-        buyerName: input.buyerName,
-        supplierName: input.supplierName,
-        invoiceRef: input.invoiceRef,
-        invoiceAmountPaise: input.invoiceAmountPaise,
+        buyerName: validated.buyerName,
+        supplierName: validated.supplierName,
+        buyerGstin: validated.buyerGstin || null,
+        supplierGstin: validated.supplierGstin || null,
+        invoiceRef: validated.invoiceRef,
+        poRef: validated.poRef || null,
+        challanRef: validated.challanRef || null,
+        buyerContactName: validated.buyerContactName || null,
+        supplierContactName: validated.supplierContactName || null,
+        buyerAddress: validated.buyerAddress || null,
+        supplierAddress: validated.supplierAddress || null,
+        invoiceAmountPaise: validated.invoiceAmountPaise,
       },
       caseDetailsDecisions: {},
-      paymentTerms: input.dueDate ? 'Due date explicitly provided by supplier' : null,
-      reminderIntervalDays: Number.isFinite(Number(input.reminderIntervalDays))
-        ? Number(input.reminderIntervalDays)
+      paymentTerms: validated.dueDate ? 'Due date explicitly provided by supplier' : null,
+      reminderIntervalDays: Number.isFinite(Number(validated.reminderIntervalDays))
+        ? Number(validated.reminderIntervalDays)
         : 7,
-      nextFollowUpDate: input.dueDate || null,
+      nextFollowUpDate: validated.dueDate || null,
       status: 'Draft',
       activeStage: 'upload',
       poTotalPaise: null,
-      invoiceTotalPaise: input.invoiceAmountPaise,
+      invoiceTotalPaise: validated.invoiceAmountPaise,
       deliveryTotalPaise: null,
       documents: [],
       extractedFields: [],
@@ -95,7 +113,7 @@ export function CaseStoreProvider({ children }) {
           id: `tl-${Date.now()}`,
           timestamp: nowIso,
           type: 'created',
-          description: `Case initialized for ${input.invoiceRef} (no documents uploaded yet).`,
+          description: `Case initialized for ${validated.invoiceRef} (no documents uploaded yet).`,
         },
       ],
     });

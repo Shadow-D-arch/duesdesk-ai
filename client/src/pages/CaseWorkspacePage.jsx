@@ -565,6 +565,8 @@ export function CaseWorkspacePage() {
               extractedAmountPaise: null,
               extractedBuyerName: null,
               extractedSupplierName: null,
+              extractedBuyerGstin: null,
+              extractedSupplierGstin: null,
               extractedInvoiceRef: null,
               verified: false,
               extractStatus: 'irrelevant',
@@ -605,6 +607,8 @@ export function CaseWorkspacePage() {
               extractedAmountPaise: null,
               extractedBuyerName: null,
               extractedSupplierName: null,
+              extractedBuyerGstin: null,
+              extractedSupplierGstin: null,
               extractedInvoiceRef: null,
               verified: false,
               extractStatus: ext.status,
@@ -683,6 +687,8 @@ export function CaseWorkspacePage() {
             extractedAmountPaise: amtPaise,
             extractedBuyerName: ext.buyerName ?? null,
             extractedSupplierName: ext.issuer ?? null,
+            extractedBuyerGstin: ext.extractedBuyerGstin ?? ext.buyerGstin ?? null,
+            extractedSupplierGstin: ext.extractedSupplierGstin ?? ext.supplierGstin ?? null,
             extractedInvoiceRef: ext.documentCode ?? null,
             verified: ext.status === 'extracted',
             extractStatus: ext.status,
@@ -702,6 +708,8 @@ export function CaseWorkspacePage() {
         const baselineEnteredDetails = prev.enteredDetails || {
           buyerName: prev.buyerName,
           supplierName: prev.supplierName,
+          buyerGstin: prev.buyerGstin ?? null,
+          supplierGstin: prev.supplierGstin ?? null,
           invoiceRef: prev.invoiceRef,
           invoiceAmountPaise: prev.invoiceTotalPaise,
         };
@@ -1009,6 +1017,8 @@ export function CaseWorkspacePage() {
       const prevEntered = prev.enteredDetails || {
         buyerName: prev.buyerName,
         supplierName: prev.supplierName,
+        buyerGstin: prev.buyerGstin ?? null,
+        supplierGstin: prev.supplierGstin ?? null,
         invoiceRef: prev.invoiceRef,
         invoiceAmountPaise: prev.invoiceTotalPaise,
       };
@@ -1037,6 +1047,14 @@ export function CaseWorkspacePage() {
           buyerName: key === 'buyerName' && rawDocValue ? rawDocValue : prevEntered.buyerName,
           supplierName:
             key === 'supplierName' && rawDocValue ? rawDocValue : prevEntered.supplierName,
+          buyerGstin:
+            key === 'buyerGstin' && rawDocValue
+              ? String(rawDocValue).trim().toUpperCase()
+              : prevEntered.buyerGstin ?? prev.buyerGstin ?? null,
+          supplierGstin:
+            key === 'supplierGstin' && rawDocValue
+              ? String(rawDocValue).trim().toUpperCase()
+              : prevEntered.supplierGstin ?? prev.supplierGstin ?? null,
           invoiceRef:
             key === 'invoiceRef' && rawDocValue
               ? String(rawDocValue).trim().toUpperCase()
@@ -1048,6 +1066,8 @@ export function CaseWorkspacePage() {
         };
         const nextBuyer = nextEntered.buyerName;
         const nextSupplier = nextEntered.supplierName;
+        const nextBuyerGstin = nextEntered.buyerGstin ?? null;
+        const nextSupplierGstin = nextEntered.supplierGstin ?? null;
         const nextRef = nextEntered.invoiceRef;
         const nextAmt =
           key === 'invoiceAmountPaise' && typeof rawDocValue === 'number'
@@ -1058,6 +1078,8 @@ export function CaseWorkspacePage() {
           ...prev,
           buyerName: nextBuyer,
           supplierName: nextSupplier,
+          buyerGstin: nextBuyerGstin,
+          supplierGstin: nextSupplierGstin,
           invoiceRef: nextRef,
           invoiceTotalPaise: nextAmt,
           title: `${nextBuyer} · ${nextRef}`,

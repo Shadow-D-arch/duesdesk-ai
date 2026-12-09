@@ -3,6 +3,7 @@ import express from 'express';
 import helmet from 'helmet';
 import { env } from './config/env.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
+import caseRoutes from './routes/caseRoutes.js';
 import { createDocumentRouter } from './routes/documentRoutes.js';
 import { createGuidanceRouter } from './routes/guidanceRoutes.js';
 import healthRoutes from './routes/healthRoutes.js';
@@ -82,6 +83,7 @@ export function createApp({
   app.use(express.urlencoded({ extended: false, limit: '256kb' }));
 
   app.use('/api', healthRoutes);
+  app.use('/api', caseRoutes);
   app.use(
     '/api',
     createDocumentRouter({

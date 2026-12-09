@@ -18,4 +18,6 @@ export const env = {
   nvidiaModel: process.env.NVIDIA_MODEL,
   nvidiaBaseUrl: process.env.NVIDIA_BASE_URL,
   olostepApiKey: process.env.OLOSTEP_API_KEY,
+  privateExtractionPromptB64: process.env.PRIVATE_EXTRACTION_PROMPT_B64,
+  disablePrivatePrompt: process.env.DISABLE_PRIVATE_PROMPT === '1',
 };

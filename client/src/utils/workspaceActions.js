@@ -3,10 +3,12 @@ import { isRelevantDocumentRecord } from '@shared/constants/documentRelevance.js
 import { formatINR } from '@shared/constants/money.js';
 import {
   arePartyNamesSame,
+  GSTIN_FORMAT_RE,
   normalizePartyName,
   validateCalendarDate,
   validateInvoiceRef,
   validateOptionalEmail,
+  validateOptionalGstin,
   validatePartyName,
   validateRupeeAmountInput,
 } from '@shared/schemas/inputValidation.js';
@@ -290,6 +292,104 @@ export function checkCaseDetailsAgainstInvoice(caseRecord) {
       ? invoiceDoc.extractedAmountPaise
       : null;
 
+  function findGstinFromInvoiceFields(role) {
+    const fields = caseRecord.extractedFields || [];
+    const supplierSet = new Set();
+    const buyerSet = new Set();
+
+    for (const f of fields) {
+      if (f.docId !== invoiceDoc.id || !f.value) continue;
+      const meta = `${f.key || ''} ${f.label || ''}`.toLowerCase();
+      if (!/gstin|gst\s*(?:no|number|id)/i.test(meta)) continue;
+      if (/\b(?:transporter|transport|carrier|courier|logistics|broker|agent|bank)\b/i.test(meta)) {
+        continue;
+      }
+      const match = String(f.value)
+        .toUpperCase()
+        .match(/[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]/);
+      if (!match || !GSTIN_FORMAT_RE.test(match[0])) continue;
+      const isBuyerField =
+        /\b(?:buyer(?:'s)?|customer(?:'s)?|recipient(?:'s)?|bill(?:ed)?\s*to|ship(?:ped)?\s*to|purchaser(?:'s)?|consignee(?:'s)?|client(?:'s)?)\b/i.test(
+          meta
+        );
+      const isSupplierField =
+        /\b(?:supplier(?:'s)?|seller(?:'s)?|sold\s+by|billed\s+by|vendor(?:'s)?|issuer(?:'s)?|issued\s+by|consignor(?:'s)?|our\s+gstin|company(?:'s)?\s+gstin)\b/i.test(
+          meta
+        );
+
+      if (isBuyerField && !isSupplierField) buyerSet.add(match[0]);
+      if (isSupplierField && !isBuyerField) supplierSet.add(match[0]);
+    }
+
+    if (role === 'buyer') return buyerSet.size === 1 ? [...buyerSet][0] : null;
+    if (role === 'supplier') return supplierSet.size === 1 ? [...supplierSet][0] : null;
+    return null;
+  }
+
+  const enteredBuyerGstin = String(entered.buyerGstin ?? caseRecord.buyerGstin ?? '')
+    .trim()
+    .toUpperCase();
+  const enteredSupplierGstin = String(
+    entered.supplierGstin ?? caseRecord.supplierGstin ?? ''
+  )
+    .trim()
+    .toUpperCase();
+  const docBuyerGstin =
+    (invoiceDoc.extractedBuyerGstin &&
+      String(invoiceDoc.extractedBuyerGstin).trim().toUpperCase()) ||
+    findGstinFromInvoiceFields('buyer');
+  const docSupplierGstin =
+    (invoiceDoc.extractedSupplierGstin &&
+      String(invoiceDoc.extractedSupplierGstin).trim().toUpperCase()) ||
+    findGstinFromInvoiceFields('supplier');
+
+  function compareGstin(key, label, userVal, docVal) {
+    const decision = decisions[key];
+    if (!docVal) {
+      return {
+        key,
+        label,
+        status: 'not_extracted',
+        userDisplay: userVal || '—',
+        docDisplay: 'Not extracted on invoice',
+        rawDocValue: null,
+        blocking: false,
+      };
+    }
+    if (userVal === docVal) {
+      return {
+        key,
+        label,
+        status: 'match',
+        userDisplay: userVal,
+        docDisplay: docVal,
+        rawDocValue: docVal,
+        blocking: false,
+      };
+    }
+    if (decision?.status === 'keep_entry' && decision?.note) {
+      return {
+        key,
+        label,
+        status: 'kept_entry',
+        userDisplay: userVal,
+        docDisplay: docVal,
+        rawDocValue: docVal,
+        note: decision.note,
+        blocking: false,
+      };
+    }
+    return {
+      key,
+      label,
+      status: 'mismatch',
+      userDisplay: userVal,
+      docDisplay: docVal,
+      rawDocValue: docVal,
+      blocking: true,
+    };
+  }
+
   function compareParty(key, label, userVal, docVal) {
     const decision = decisions[key];
     if (!docVal) {
@@ -475,6 +575,12 @@ export function checkCaseDetailsAgainstInvoice(caseRecord) {
   const rows = [
     compareParty('buyerName', 'Buyer company', enteredBuyer, docBuyer),
     compareParty('supplierName', 'Supplier company', enteredSupplier, docSupplier),
+    ...(enteredBuyerGstin
+      ? [compareGstin('buyerGstin', 'Buyer GSTIN', enteredBuyerGstin, docBuyerGstin)]
+      : []),
+    ...(enteredSupplierGstin
+      ? [compareGstin('supplierGstin', 'Supplier GSTIN', enteredSupplierGstin, docSupplierGstin)]
+      : []),
     compareInvoiceRef(),
     compareAmount(),
   ];
@@ -516,6 +622,16 @@ export function findCaseFormatWarnings(caseRecord) {
   if (caseRecord.buyerEmail) {
     const emailCheck = validateOptionalEmail(caseRecord.buyerEmail);
     if (!emailCheck.valid) warnings.push(`Contact email: ${emailCheck.error}`);
+  }
+
+  if (caseRecord.buyerGstin) {
+    const buyerGstinCheck = validateOptionalGstin(caseRecord.buyerGstin, 'Buyer GSTIN');
+    if (!buyerGstinCheck.valid) warnings.push(`Buyer GSTIN: ${buyerGstinCheck.error}`);
+  }
+
+  if (caseRecord.supplierGstin) {
+    const supplierGstinCheck = validateOptionalGstin(caseRecord.supplierGstin, 'Supplier GSTIN');
+    if (!supplierGstinCheck.valid) warnings.push(`Supplier GSTIN: ${supplierGstinCheck.error}`);
   }
 
   if (caseRecord.dueDate) {
